@@ -71,6 +71,7 @@ export function updateEnemies(sim: GameSim, dt: number): void {
     // 멈춘 회중시계: 일반 적은 움직이지도 공격하지도 않는다
     if (sim.extra.frozen(e)) continue;
     const d = dist(e.x, e.y, p.x, p.y);
+    const attackKind = e.state === 'dash' ? 'charge' : 'contact';
     let contactSource: string = ENEMY_CONFIG[e.kind].attackNames.contact;
     let contactDamage = ENEMY_CONFIG[e.kind].contactDamage;
 
@@ -207,7 +208,7 @@ export function updateEnemies(sim: GameSim, dt: number): void {
     e.y = clamp(e.y, pad, ARENA_CONFIG.height - pad);
 
     if (dist(e.x, e.y, p.x, p.y) < e.r + p.r) {
-      sim.hurtPlayer(contactDamage * e.dmgMul, contactSource, 'contact');
+      sim.hurtPlayer(contactDamage * e.dmgMul, contactSource, attackKind);
     }
   }
   separate(sim);

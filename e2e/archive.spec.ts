@@ -38,8 +38,12 @@ test('선택하지 않은 후보도 도감에 남고, 새로고침 후 전투 �
     const enemy = sim.spawnEnemy('chaser', sim.player.x + 230, sim.player.y);
     sim.damageEnemy(enemy, 400, 'sword', 0, 'combo', 'sword');
     sim.tick = 65 * 60;
+    for (let i = 0; i < 2; i++) {
+      sim.player.invuln = 0;
+      sim.hurtPlayer(3, '그림자 망령의 접촉', 'contact');
+    }
     sim.player.invuln = 0;
-    sim.hurtPlayer(1e6, '시험용 공격');
+    sim.hurtPlayer(1e6, '가시 포자의 독침', 'shot');
   });
   await expect(page.getByTestId('outcome')).toHaveText('패배');
   await page.getByTestId('result-title').click();
@@ -74,10 +78,18 @@ test('선택하지 않은 후보도 도감에 남고, 새로고침 후 전투 �
   await expect(detail).toContainText('장검 손잡이');
   await expect(detail).toContainText(relic);
   await expect(detail).toContainText('몬스터별 처치');
+  await expect(detail.getByText('사망 원인', { exact: true })).toBeVisible();
+  await expect(detail.getByText('가시 포자의 독침 (투사체)', { exact: true })).toBeVisible();
+  await expect(detail.getByText('몬스터 충돌 · 2회', { exact: true })).toBeVisible();
+  await expect(detail.getByText(/^투사체 · \d/)).toBeVisible();
+  const received = detail.getByRole('table', { name: '공격 유형별 피격 내역' });
+  await expect(received.getByRole('rowheader')).toHaveText(['몬스터 충돌', '그림자 망령의 접촉', '투사체', '가시 포자의 독침']);
   await expect(detail.locator('[data-attack="roan:sword"] th')).toHaveText('검');
   await expect(detail.locator('[data-attack-variant="sword"]')).toContainText('연격');
   await list.locator('[data-run-id]').first().click();
   await expect(detail).toContainText('마도공 루멘');
+  await expect(detail).toContainText('받은 피해가 없습니다.');
+  await expect(detail.getByText('사망 원인', { exact: true })).toHaveCount(0);
   await expect(detail.locator('[data-attack-variant="chain"]')).toContainText('첫 번개');
   await page.getByLabel('모든 캐릭터').selectOption('lumen');
   await expect(list.locator('[data-run-id]')).toHaveCount(1);

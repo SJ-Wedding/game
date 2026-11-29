@@ -234,12 +234,23 @@ export interface AttackDetail {
 export type RunOutcome = 'victory' | 'defeat';
 export type RunEndCause = 'boss' | 'death' | 'timeout';
 
+export type IncomingAttackKind = 'contact' | 'charge' | 'shot' | 'hazard' | 'other';
+
+export interface ReceivedAttack {
+  kind: IncomingAttackKind;
+  source: string;
+  hits: number;
+  /** 방어 효과와 남은 체력을 반영해 실제로 잃은 체력의 합 */
+  damage: number;
+}
+
 export interface RunResult {
   loadout?: Loadout;
   outcome: RunOutcome;
   cause: RunEndCause;
   /** 사망 시 마지막으로 받은 공격 */
   killedBy: string | null;
+  killedByKind?: IncomingAttackKind;
   /** 전투 시간(초) */
   survivalTime: number;
   kills: number;
@@ -259,6 +270,7 @@ export interface RunResult {
   damageByAttack?: Partial<Record<AttackId, number>>;
   hitsByAttack?: Partial<Record<AttackId, number>>;
   attackDetails?: AttackDetail[];
+  receivedAttacks?: ReceivedAttack[];
   roan?: { design: RoanDesign; awakened: boolean };
   essences?: Partial<Record<EssenceId, number>>;
   combatTime?: number;

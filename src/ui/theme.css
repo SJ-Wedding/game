@@ -435,10 +435,11 @@
 .archive .result-damage { padding: .72em .8em; }
 .archive .result-damage-scroll { max-height: 24em; overflow: auto; }
 .archive .stat-table th { white-space: normal; }
-.archive .damage-variant th { padding-inline-start: 1.2em; color: var(--ui-muted); font-weight: 500; }
+.archive .stat-table .damage-variant th { padding-inline-start: 1.2em; color: var(--ui-muted); font-weight: 500; }
 .history-section { padding: .72em .8em; }
 .history-section h4 { margin: 0 0 .55em; font-size: 1.48em; }
 .history-section > p { margin: 0; }
+.history-section > .archive-facts + :is(p, .stat-table) { margin-block-start: .65em; }
 .history-weapons, .history-build, .history-build-row ul { margin: 0; padding: 0; list-style: none; }
 .history-weapons { display: flex; gap: .4em; flex-wrap: wrap; }
 .history-weapons li, .history-essence { padding: .3em .55em; border: 1px solid #527291; color: #bde5fa; }
