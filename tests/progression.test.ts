@@ -160,16 +160,16 @@ describe('영구 강화 (토큰 상점)', () => {
 
   it('부활: 한 번 쓰러지면 체력 50%로 일어나고, 두 번째는 패배', () => {
     const sim = makeSim({ meta: { revive: 1 } });
-    sim.hurtPlayer(9999, '첫 일격');
+    sim.hurtPlayer(9999, '첫 일격', 'charge');
     sim.step(IDLE_INPUT);
     expect(sim.phase).toBe('combat');
     expect(sim.player.hp).toBeCloseTo(sim.stats.maxHp * 0.5);
     expect(sim.revived).toBe(1);
     runTicks(sim, 200); // 부활 무적이 끝날 때까지
     sim.player.invuln = 0;
-    sim.hurtPlayer(9999, '두 번째 일격');
+    sim.hurtPlayer(9999, '두 번째 일격', 'shot');
     sim.step(IDLE_INPUT);
-    expect(sim.result).toMatchObject({ cause: 'death', killedBy: '두 번째 일격', revived: 1 });
+    expect(sim.result).toMatchObject({ cause: 'death', killedBy: '두 번째 일격', killedByKind: 'shot', revived: 1 });
   });
 
   it('토큰 보상 계산', () => {

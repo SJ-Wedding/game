@@ -6,8 +6,9 @@ import { UPGRADE_BY_ID } from '../config/upgrades';
 import { WEAPON_FUSIONS, WEAPONS, WEAPON_MAX_RANK } from '../config/weapons';
 import { catalogPick } from '../core/catalog';
 import { formatTime } from '../core/math';
+import type { IncomingAttackKind, ReceivedAttack, RunResult } from '../core/types';
 import { upgradeText } from '../core/upgrades';
-import { ARENA_ART, arenaTheme } from '../render/arena';
+import { ARENA_ART, arenaEnemyText, arenaTheme, type ArenaArt } from '../render/arena';
 import type { ArchiveSnapshot, ArchivedRun } from '../storage/archive';
 import { relicArt, shopSprite, upgradeChoiceArt } from './art';
 import { CODEX_ENTRIES, CODEX_TABS, codexEntry, type CodexEntry, type CodexTab } from './codex';
@@ -16,9 +17,13 @@ import { damageBreakdown, roanDesignName, runEndReason } from './combatReport';
 import { el } from './dom';
 
 const countFormat = new Intl.NumberFormat('ko-KR');
+const damageFormat = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 });
 const dateFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'short', timeStyle: 'short' });
 const portrait: Record<CharacterId, number> = { ranger: 20, lumen: 21, roan: 22 };
 const PAGE_SIZE = 20;
+const INCOMING_ATTACK_NAMES: Record<IncomingAttackKind, string> = {
+  contact: '몬스터 충돌', charge: '돌진', shot: '투사체', hazard: '장판·범위 공격', other: '기타 공격',
+};
 const formatCount = (count: number) => countFormat.format(count);
 const dateLabel = (time: number) => dateFormat.format(time);
 
@@ -208,6 +213,53 @@ function historyRelics(run: ArchivedRun): HTMLElement {
   ]))) : el('p', { class: 'muted', text: '보유한 유물이 없습니다.' }));
 }
 
+function historyReceivedAttacks(result: RunResult, arena: ArenaArt): HTMLElement {
+  const summary: [string, string][] = [];
+  if (result.cause === 'death') {
+    const source = result.killedBy ? arenaEnemyText(result.killedBy, arena) : '알 수 없는 공격';
+    const kind = result.killedByKind && INCOMING_ATTACK_NAMES[result.killedByKind];
+    summary.push(['사망 원인', kind ? `${source} (${kind})` : source]);
+  }
+  const attacks = result.receivedAttacks;
+  if (!attacks?.length) {
+    const text = attacks ? '받은 피해가 없습니다.' : '이 전투의 피격 내역은 저장되지 않았습니다.';
+    return section('받은 공격', ...(summary.length ? [facts(summary)] : []), el('p', { class: 'muted', text }));
+  }
+
+  const groups = new Map<IncomingAttackKind, { name: string; hits: number; damage: number; attacks: ReceivedAttack[] }>();
+  for (const attack of attacks) {
+    const group = groups.get(attack.kind) ?? { name: INCOMING_ATTACK_NAMES[attack.kind], hits: 0, damage: 0, attacks: [] };
+    group.hits += attack.hits;
+    group.damage += attack.damage;
+    group.attacks.push(attack);
+    groups.set(attack.kind, group);
+  }
+  const hitOrder = (a: { hits: number; damage: number }, b: { hits: number; damage: number }) =>
+    b.hits - a.hits || b.damage - a.damage;
+  const ordered = [...groups.values()].sort(hitOrder);
+  const maxHits = ordered[0].hits;
+  const maxDamage = Math.max(...ordered.map(({ damage }) => damage));
+  const tiedNames = (metric: 'hits' | 'damage', max: number) =>
+    ordered.filter((group) => group[metric] === max).map(({ name }) => name).join(', ');
+  const damageText = (damage: number) => damage > 0 && damage < 0.1 ? '<0.1' : damageFormat.format(damage);
+  summary.push(
+    ['최다 피격 유형', `${tiedNames('hits', maxHits)} · ${formatCount(maxHits)}회`],
+    ['최대 피해 유형', `${tiedNames('damage', maxDamage)} · ${damageText(maxDamage)}`],
+  );
+  const row = (name: string, hits: number, damage: number, detail = false) => el('tr', detail ? { class: 'damage-variant' } : {}, [
+    el('th', { scope: 'row', text: name }),
+    el('td', { text: formatCount(hits) }),
+    el('td', { text: damageText(damage) }),
+  ]);
+  return section('받은 공격', facts(summary), el('table', { class: 'stat-table', 'aria-label': '공격 유형별 피격 내역' }, [
+    el('thead', {}, [el('tr', {}, ['공격 유형', '피격 횟수', '받은 피해'].map((text) => el('th', { scope: 'col', text })))]),
+    el('tbody', {}, ordered.flatMap((group) => [
+      row(group.name, group.hits, group.damage),
+      ...group.attacks.sort(hitOrder).map((attack) => row(arenaEnemyText(attack.source, arena), attack.hits, attack.damage, true)),
+    ])),
+  ]));
+}
+
 function historyDetail(run: ArchivedRun): HTMLElement[] {
   const { result } = run;
   const difficulty = result.difficulty ?? 'hard';
@@ -216,11 +268,11 @@ function historyDetail(run: ArchivedRun): HTMLElement[] {
   const kills = Object.entries(arena.names).map(([kind, name]): [string, string] => [name, `${formatCount(result.killsByKind[kind] ?? 0)}마리`]);
   return [
     entryTitle(historyTitle(run), `${historyOutcome(run)} · ${DIFFICULTY[difficulty].name} · ${arena.name}`, shopSprite(portrait[character])),
-    el('p', { class: 'archive-effect', text: runEndReason(result, arena) }),
+    ...(result.cause === 'death' ? [] : [el('p', { class: 'archive-effect', text: runEndReason(result, arena) })]),
     facts([['날짜', dateLabel(run.endedAt)], ['생존 시간', formatTime(result.survivalTime)],
       ['처치', `${formatCount(result.kills)}마리`], ['도달 레벨', String(result.level)],
       ['획득 토큰', run.tokens === null ? '—' : formatCount(run.tokens)], ['시드', String(result.seed)]], 'history-summary'),
-    historyWeapons(run), damageBreakdown(result, true), section('몬스터별 처치', facts(kills)),
+    historyReceivedAttacks(result, arena), historyWeapons(run), damageBreakdown(result, true), section('몬스터별 처치', facts(kills)),
     historyUpgrades(run), historyRelics(run),
   ];
 }
