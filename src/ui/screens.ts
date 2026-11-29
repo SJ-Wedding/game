@@ -188,7 +188,7 @@ export class Screens {
 
   private difficultyToggle(current: DifficultyId, onChange: (d: DifficultyId) => void): HTMLElement {
     const buttons = DIFFICULTY_IDS.map((id) => {
-      const b = el('button', { class: `difficulty-btn${id === current ? ' selected' : ''}`, 'data-testid': `difficulty-${id}`, 'aria-pressed': String(id === current), text: DIFFICULTY[id].name });
+      const b = el('button', { class: 'difficulty-btn', 'data-testid': `difficulty-${id}`, 'aria-pressed': String(id === current), text: DIFFICULTY[id].name });
       b.addEventListener('click', () => { if (id !== current) onChange(id); });
       return b;
     });
