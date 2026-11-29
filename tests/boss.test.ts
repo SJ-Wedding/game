@@ -132,6 +132,50 @@ describe('승리와 패배', () => {
     expect(sim.result).toMatchObject({ outcome: 'defeat', cause: 'death', killedBy: '시험용 공격' });
   });
 
+  it('충돌, 돌진, 투사체, 장판을 구분하고 실제로 잃은 체력만 기록한다', () => {
+    const sim = makeSim({ difficulty: 'normal' });
+    const p = sim.player;
+    sim.relics.acquire('calmShield');
+    sim.tick = 8 * RUN_CONFIG.tickRate;
+    sim.hurtPlayer(9999, '막힌 투사체', 'shot');
+    expect(p.hp).toBe(sim.relics.maxHp);
+
+    const chaser = sim.spawnEnemy('chaser', p.x, p.y);
+    p.invuln = 0;
+    sim.step(IDLE_INPUT);
+    sim.enemies.length = 0;
+
+    const charger = sim.spawnEnemy('charger', p.x, p.y);
+    charger.state = 'dash';
+    charger.timer = 0; // 돌진 중 맞았으면 같은 틱에 회복 상태가 되어도 돌진으로 기록한다
+    p.hp = sim.relics.maxHp;
+    p.invuln = 0;
+    sim.step(IDLE_INPUT);
+    expect(charger.state).toBe('recover');
+    sim.enemies.length = 0;
+
+    const shot = ENEMY_CONFIG.spitter.attackNames.shot;
+    sim.spawnEnemyShot(p.x, p.y, 0, 0, 9, 4, shot);
+    p.hp = sim.relics.maxHp;
+    p.invuln = 0;
+    sim.step(IDLE_INPUT);
+
+    const meteor = BOSS_CONFIG.attackNames.meteor;
+    sim.addHazard(p.x, p.y, 40, 0, 9999, meteor);
+    p.hp = 7;
+    p.invuln = 0;
+    sim.step(IDLE_INPUT);
+    expect(sim.result).toMatchObject({
+      cause: 'death', killedBy: meteor, killedByKind: 'hazard',
+      receivedAttacks: [
+        { kind: 'contact', source: ENEMY_CONFIG.chaser.attackNames.contact, hits: 1, damage: ENEMY_CONFIG.chaser.contactDamage * chaser.dmgMul },
+        { kind: 'charge', source: ENEMY_CONFIG.charger.attackNames.dash, hits: 1, damage: ENEMY_CONFIG.charger.dashDamage * charger.dmgMul },
+        { kind: 'shot', source: shot, hits: 1, damage: 9 },
+        { kind: 'hazard', source: meteor, hits: 1, damage: 7 },
+      ],
+    });
+  });
+
   it('회피 중에는 피해를 받지 않는다', () => {
     const sim = makeSim();
     sim.step({ ...IDLE_INPUT, dodge: true, moveX: 1 });

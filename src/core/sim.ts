@@ -24,7 +24,8 @@ import { xpToNext } from './progression';
 import { deriveSeed, Rng } from './rng';
 import { computeStats, emptyStacks, healOnPick, picksFromCounts, type Stacks, type UpgradePick } from './stats';
 import type {
-  AttackDetail, AttackId, AttackVariant, Boss, Enemy, Gem, Hazard, InputState, Pickup, Player, Projectile, RunEndCause, RunOutcome, RunResult,
+  AttackDetail, AttackId, AttackVariant, Boss, Enemy, Gem, Hazard, IncomingAttackKind, InputState, Pickup, Player, Projectile,
+  ReceivedAttack, RunEndCause, RunOutcome, RunResult,
   SimEvent, SimEventType, UpgradeChoice,
 } from './types';
 import { WeaponSystem } from './weapons';
@@ -184,6 +185,8 @@ export class GameSim {
   readonly damageByAttack: Partial<Record<AttackId, number>> = {};
   readonly hitsByAttack: Partial<Record<AttackId, number>> = {};
   private readonly attackDetails = new Map<string, AttackDetail>();
+  private readonly receivedAttacks = new Map<string, ReceivedAttack>();
+  private fatalHit: ReceivedAttack | null = null;
   private readonly startingTick: number;
   firstLevelUpAt: number | null = null;
   lastDamageSource: string | null = null;
@@ -571,7 +574,7 @@ export class GameSim {
   }
 
   /** 플레이어 피해 처리. 무적·회피 중이면 무시. 실제로 피해를 입었으면 true */
-  hurtPlayer(amount: number, source: string, kind?: 'shot' | 'contact'): boolean {
+  hurtPlayer(amount: number, source: string, kind: IncomingAttackKind = 'other'): boolean {
     const p = this.player;
     if (this.phase !== 'combat' || p.hp <= 0) return false;
     if (p.invuln > 0 || p.dodgeTime > 0) return false;
@@ -581,12 +584,23 @@ export class GameSim {
       this.manaWardReadyAt = this.elapsed + SHOP_TIMING.manaWard;
       amount *= 1 + ward;
     }
-    const dmg = this.relics.onHurt(amount * this.relics.damageTaken(kind));
+    const hpBefore = p.hp;
+    const defenseKind = kind === 'charge' ? 'contact' : kind === 'contact' || kind === 'shot' ? kind : undefined;
+    const dmg = this.relics.onHurt(amount * this.relics.damageTaken(defenseKind));
     p.hp = Math.max(0, p.hp - dmg);
     p.invuln = Math.max(p.invuln, this.stats.hurtInvuln + this.relics.hurtInvulnBonus);
     p.hurtFlash = 0.25;
     this.damageTakenTotal += dmg;
-    this.lastDamageSource = source;
+    const hpLost = hpBefore - p.hp;
+    if (hpLost > 0) {
+      const key = `${kind}:${source}`;
+      const attack = this.receivedAttacks.get(key) ?? { kind, source, hits: 0, damage: 0 };
+      attack.hits++;
+      attack.damage += hpLost;
+      this.receivedAttacks.set(key, attack);
+      this.lastDamageSource = source;
+      if (p.hp === 0) this.fatalHit = attack;
+    }
     this.emit('hurt', p.x, p.y);
     this.relics.afterHurt(dmg);
     return true;
@@ -956,7 +970,7 @@ export class GameSim {
     for (const h of this.hazards) {
       h.t += dt;
       if (h.t >= h.dur) {
-        if (dist2(h.x, h.y, p.x, p.y) <= h.r * h.r) this.hurtPlayer(h.damage, h.source);
+        if (dist2(h.x, h.y, p.x, p.y) <= h.r * h.r) this.hurtPlayer(h.damage, h.source, 'hazard');
         this.emit('explode', h.x, h.y);
       }
     }
@@ -1353,6 +1367,7 @@ export class GameSim {
     if (!this.boss?.dead && p.hp <= 0 && this.extra.trySelfRevive()) this.emit('revive', p.x, p.y);
     if (this.boss?.dead) this.end('victory', 'boss');
     else if (p.hp <= 0) this.end('defeat', 'death');
+    else this.fatalHit = null;
   }
 
   private end(outcome: RunOutcome, cause: RunEndCause): void {
@@ -1362,7 +1377,8 @@ export class GameSim {
       loadout: this.loadout,
       outcome,
       cause,
-      killedBy: cause === 'death' ? this.lastDamageSource : null,
+      killedBy: cause === 'death' ? this.fatalHit?.source ?? null : null,
+      ...(cause === 'death' && this.fatalHit ? { killedByKind: this.fatalHit.kind } : {}),
       survivalTime: this.elapsed,
       kills: this.kills,
       killsByKind: { ...this.killsByKind },
@@ -1383,6 +1399,7 @@ export class GameSim {
       damageByAttack: { ...this.damageByAttack },
       hitsByAttack: { ...this.hitsByAttack },
       attackDetails: [...this.attackDetails.values()].map((detail) => ({ ...detail })),
+      receivedAttacks: [...this.receivedAttacks.values()].map((attack) => ({ ...attack })),
       ...(this.loadout.character === 'roan' ? { roan: { design: this.roan.design, awakened: this.roan.awakened } } : {}),
       essences: { ...this.essences },
       combatTime: (this.tick - this.startingTick) / RUN_CONFIG.tickRate,

@@ -168,7 +168,10 @@ describe('캐릭터 전용 상점', () => {
     expect(initialTurret).toBeDefined();
     sim.tick = 292;
     sim.weapons.update(1 / 60);
-    expect(sim.weapons.devices[0]).not.toBe(initialTurret);
+    // 이전 포탑은 남고 새 포탑이 겹쳐 설치된다
+    const turrets = sim.weapons.devices.filter((d) => d.kind === 'turret');
+    expect(turrets).toHaveLength(2);
+    expect(turrets[0]).toBe(initialTurret);
     sim.tick = 0;
     sim.hurtPlayer(10, '시험 공격');
     expect(sim.player.hp).toBe(78);
