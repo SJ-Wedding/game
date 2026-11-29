@@ -433,6 +433,20 @@ describe('유물 추가 기획안: 루멘', () => {
   });
 });
 
+describe('루멘 서리 포탑 중첩', () => {
+  it('설치 주기가 지속시간보다 짧으면 이전 포탑이 남은 채로 겹쳐 쌓이고 상한이 없다', () => {
+    const s = quiet(sim(turret, ['catalyst', 'lightHands', 'turretBlast'], { presetUpgrades: { turretMount: 1 } }));
+    enemy(s, 200, 0, 1e9);
+    let most = 0;
+    for (let i = 0; i < seconds(14); i++) {
+      s.step(IDLE_INPUT);
+      most = Math.max(most, s.weapons.devices.filter((d) => d.kind === 'turret' && d.age < d.duration).length);
+    }
+    // 설치 주기 5.4 × 0.75 × 0.9 ≈ 3.6초, 지속 6초, 한 번에 2대 → 최대 4대
+    expect(most).toBe(4);
+  });
+});
+
 describe('유물 추가 기획안: 로안', () => {
   it('전장의 함성: 장비마다 최대 체력 +10%·근접 피해 +8%, 각성 때 주변 적 기절', () => {
     const base = sim(roan, [], { presetLevel: 36 }).relics.maxHp;

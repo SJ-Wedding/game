@@ -819,9 +819,7 @@ export class WeaponSystem {
       } else this.device('turret', player, duration, range);
       return;
     }
-    // 자폭 냉각기: 새 포탑으로 교체되며 사라지는 포탑도 폭발한다
-    for (const device of this.devices) if (device.kind === 'turret' && device.age < device.duration) this.turretExpired(device);
-    compact(this.devices, (device) => device.kind !== 'turret');
+    // 이전 포탑은 지속시간이 끝날 때까지 남는다. 설치 주기가 지속시간보다 짧으면 겹쳐 쌓이며 상한은 없다.
     for (let i = 0; i < count; i++) {
       const angle = Math.PI * 2 * i / count;
       const spacing = count === 1 ? 0 : 38 + count * 3;
