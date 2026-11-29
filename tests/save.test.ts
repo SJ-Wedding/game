@@ -101,14 +101,14 @@ describe('로컬 저장', () => {
   it('판이 끝나면 토큰을 받고, 토큰으로 영구 강화를 산다', () => {
     let d = defaultSave();
     const r = recordRun(d, result({ difficulty: 'hard', survivalTime: 605, killsByKind: { chaser: 130, charger: 10, elite: 2 } }));
-    // 생존 10분 × 2 + 처치 140/50 = 2 + 엘리트 2 × 5 = 32, 어려움 ×1.225 = 39
-    expect(r.tokens).toEqual({ survival: 20, kills: 2, elites: 10, victory: 0, relics: 0, difficulty: 7, total: 39 });
+    // 생존 10분 × 2 + 처치 140/50 = 2 + 엘리트 2 × 5 = 32, 어려움 ×1.75 = 56
+    expect(r.tokens).toEqual({ survival: 20, kills: 2, elites: 10, victory: 0, relics: 0, difficulty: 24, total: 56 });
     d = r.data;
-    expect(d.meta.tokens).toBe(39);
+    expect(d.meta.tokens).toBe(56);
     const win = recordRun(d, result({ difficulty: 'hard', outcome: 'victory', cause: 'boss', survivalTime: 860, killsByKind: {} }));
     expect(win.tokens!.victory).toBe(30);
     d = win.data;
-    expect(d.meta.totalEarned).toBe(39 + Math.round((28 + 30) * 1.225));
+    expect(d.meta.totalEarned).toBe(56 + Math.round((28 + 30) * 1.75));
     const bought = purchaseMeta(d, 'hp')!;
     expect(bought.meta.tokens).toBe(d.meta.tokens - 10);
     expect(bought.meta.purchases.hp).toBe(1);
@@ -120,15 +120,14 @@ describe('로컬 저장', () => {
     const run = { survivalTime: 840, killsByKind: { chaser: 1200 }, outcome: 'victory' as const };
     const normal = tokenReward({ ...run, difficulty: 'normal' }).total;
     const hard = tokenReward({ ...run, difficulty: 'hard' }).total;
-    expect([normal, hard]).toEqual([57, 100]); // 기본 82 → ×0.7 / ×1.225
+    expect([normal, hard]).toEqual([82, 144]); // 기본 82 → ×1 / ×1.75 (143.5 반올림)
     expect(hard / normal).toBeCloseTo(1.75, 1);
   });
 
-  it('보통 난이도는 토큰을 0.7배로 받는다', () => {
+  it('보통 난이도는 토큰을 기본(1배)으로 받는다', () => {
     const r = recordRun(defaultSave(), result({ difficulty: 'normal', survivalTime: 605, killsByKind: { chaser: 130, charger: 10, elite: 2 } }));
-    // 32 × 0.7 = 22.4 → 22
-    expect(r.tokens).toMatchObject({ total: 22, difficulty: -10 });
-    expect(r.data.meta.tokens).toBe(22);
+    expect(r.tokens).toMatchObject({ total: 32, difficulty: 0 });
+    expect(r.data.meta.tokens).toBe(32);
   });
 
   it('기록은 난이도별로 따로 쌓고, 상점은 함께 쓴다', () => {

@@ -194,7 +194,7 @@ export class Screens {
     });
     return el('div', { class: 'difficulty-toggle', role: 'group', 'aria-label': '난이도', 'data-testid': 'difficulty-toggle' }, [
       el('span', { class: 'muted', text: '난이도' }), ...buttons,
-      el('small', { class: 'muted', text: current === 'normal' ? '토큰 ×0.7' : '몬스터 체력·공격 대폭 강화 · 토큰 보통의 1.75배' }),
+      el('small', { class: 'muted', text: current === 'normal' ? '기본 토큰' : '몬스터 체력·공격 대폭 강화 · 토큰 +75%' }),
     ]);
   }
 
