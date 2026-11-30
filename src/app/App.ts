@@ -4,6 +4,7 @@ import { OPENING_RELIC_LEVEL, carryable, relicAllowed, validCarry, type RelicId 
 import type { Sfx } from '../audio/sfx';
 import { randomSeed } from '../core/rng';
 import { catalogChoice } from '../core/catalog';
+import type { RelicIndicators } from '../core/relicIndicators';
 import { GameSim } from '../core/sim';
 import type { InputState, RunResult, SimEvent } from '../core/types';
 import type { DevOptions } from '../dev/devOptions';
@@ -493,18 +494,19 @@ export class App {
   }
 
   /** 렌더 루프에서 매 프레임 호출. 전투 중일 때만 시간이 흐른다. */
-  frame(dt: number, input: InputState): SimEvent[] {
+  frame(dt: number, input: InputState): { events: SimEvent[]; indicators: RelicIndicators | null } {
     const sim = this.sim;
-    if (!sim) return [];
+    if (!sim) return { events: [], indicators: null };
     if (this.screen === 'playing') {
       sim.advance(dt, input);
       if (sim.phase === 'levelup') this.showLevelUp();
       else if (sim.phase === 'ended') this.finish();
     }
     const events = sim.drainEvents();
+    const indicators = sim.readRelicIndicators();
     for (const ev of events) this.sfx.play(ev.type);
-    if (this.screen !== 'title') this.hud.update(sim, events);
-    return events;
+    if (this.screen !== 'title') this.hud.update(sim, events, indicators);
+    return { events, indicators };
   }
 
   // ───────────────────────── 설정 ─────────────────────────

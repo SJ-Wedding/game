@@ -9,6 +9,7 @@ import {
 import { bossInvulnerable } from './boss';
 import { compact, dist, distToSegment } from './math';
 import type { GameSim } from './sim';
+import type { RelicIndicators } from './relicIndicators';
 import type { AttackVariant, Boss, Enemy, Projectile } from './types';
 
 type Target = Enemy | Boss;
@@ -96,6 +97,23 @@ export class RoanCombat {
   private get now(): number { return this.sim.elapsed; }
   private m(id: Parameters<GameSim['mastery']>[0]): number { return this.sim.mastery(id); }
   private has(id: RelicId): boolean { return this.sim.relics.has(id); }
+
+  appendIndicators(indicators: RelicIndicators): void {
+    indicators.timed('chargeStance', this.moveBoostUntil);
+    if (this.gear('fencingStep')) indicators.timed('fencingStep', this.fencingUntil);
+    if (this.gear('bladeDance')) {
+      const stacks = this.danceStacks.filter((until) => until > this.now);
+      const last = stacks.at(-1);
+      if (last !== undefined) indicators.timed('bladeDance', last, Math.min(5, stacks.length));
+    }
+    if (this.gear('guardStance') && this.sim.relics.still) indicators.active('guardStance');
+    if (this.has('weaponThrow')) indicators.cooldown('weaponThrow', this.weaponThrowReady, 12);
+    if (this.has('bloodThirst')) indicators.charge('bloodThirst', this.thirstKills % 10, 10);
+    if (this.has('bladeWave')) indicators.charge('bladeWave', this.swings % 4, 4);
+    if (this.gear('shadowStrike')) indicators.charge('shadowStrike', this.swings % 5, 5);
+    if (this.gear('whirlwind')) indicators.charge('whirlwind', this.swings % 5, 5);
+    if (this.gear('lumberjack')) indicators.charge('lumberjack', this.lumber, 5);
+  }
 
   /** 고른 상위 무기의 유물만 발동한다 */
   private gear(id: RelicId): boolean {

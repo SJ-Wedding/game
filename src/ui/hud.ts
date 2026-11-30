@@ -9,10 +9,12 @@ import { xpVisual } from '../config/progression';
 import { RUN_CONFIG } from '../config/run';
 import { ALL_UPGRADES } from '../config/upgrades';
 import { formatTime } from '../core/math';
+import type { RelicIndicators } from '../core/relicIndicators';
 import type { GameSim } from '../core/sim';
 import type { SimEvent } from '../core/types';
 import { Cached, el, josa } from './dom';
 import { WEAPON_PREVIEWS } from './weaponPreview';
+import { RelicHud } from './relicHud';
 
 
 /**
@@ -46,6 +48,7 @@ export class Hud {
   private xpBatchAt = 0;
   private xpHideAt = 0;
   private relicBox: HTMLElement;
+  private readonly relicHud = new RelicHud();
   private relicSlots: HTMLElement;
   private moreRelics: HTMLButtonElement;
   private lastRelics = -1;
@@ -101,6 +104,7 @@ export class Hud {
           this.dodgeBox,
           this.swordForms,
         ]),
+        this.relicHud.root,
       ]),
       el('div', { class: 'hud-center ui-frame' }, [this.timer, this.timerSub]),
       el('div', { class: 'hud-right' }, [el('div', { class: 'hud-kills ui-frame' }, [this.kills]), this.relicBox, this.recipes]),
@@ -146,6 +150,7 @@ export class Hud {
     this.xpGainText.textContent = '';
     this.lastRelics = -1;
     this.lastRelicFusions = -1;
+    this.relicHud.reset();
     this.banner.textContent = '';
     this.banner.classList.remove('show');
   }
@@ -156,7 +161,7 @@ export class Hud {
     this.bannerUntil = performance.now() + seconds * 1000;
   }
 
-  update(sim: GameSim, events: SimEvent[]): void {
+  update(sim: GameSim, events: SimEvent[], indicators: RelicIndicators): void {
     const c = this.c;
     c.toggle(this.recipes, 'recipeAvailability', 'hidden', sim.loadout.character !== 'ranger');
     const p = sim.player;
@@ -176,6 +181,7 @@ export class Hud {
     const shield = Math.floor(sim.relics.shield);
     c.text(this.hpText, 'hp', `체력 ${Math.ceil(p.hp)} / ${Math.round(maxHp)}${shield > 0 ? ` · 보호막 ${shield}` : ''}`);
     c.toggle(this.hpFill, 'hpLow', 'low', p.hp / maxHp < 0.3);
+    this.relicHud.update(indicators);
 
     const need = sim.xpNeeded;
     c.style(this.xpFill, 'xp', 'width', `${(100 * sim.xp) / need}%`);

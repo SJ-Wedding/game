@@ -4,6 +4,7 @@ import { WEAPON_FUSIONS, WEAPON_IDS, type FusionId, type WeaponId } from '../con
 import type { RelicId } from '../config/relics';
 import { bossInvulnerable } from './boss';
 import { clamp, dist, distToSegment } from './math';
+import type { RelicIndicators } from './relicIndicators';
 import type { GameSim } from './sim';
 import type { AttackId, Boss, Enemy, Gem } from './types';
 
@@ -31,6 +32,8 @@ interface QueuedBlast extends Point { r: number; damage: number; depth: number; 
 interface Pull { e: Enemy; fx: number; fy: number; tx: number; ty: number; t: number }
 
 const LIGHTNING = new Set<AttackId>(['chain', 'mark', 'storm']);
+const DRUM_DURATION = 3;
+const OVERHEAT_HITS = 30;
 const FUSION_KEYS = new Set<string>(Object.keys(WEAPON_FUSIONS));
 const isWeaponSource = (source?: AttackId): source is WeaponId | FusionId =>
   source !== undefined && ((WEAPON_IDS as readonly string[]).includes(source) || FUSION_KEYS.has(source));
@@ -101,6 +104,35 @@ export class ExtraRelics {
   private get now(): number { return this.sim.elapsed; }
   private chance(p: number): boolean { return this.sim.rngRelicFx.next() < p; }
 
+  appendIndicators(indicators: RelicIndicators): void {
+    const now = this.now;
+    const drumStacks = this.activeDrumStacks;
+    if (drumStacks) indicators.timed('slaughterDrum', this.drumLast + DRUM_DURATION, drumStacks);
+    indicators.timed('vengeance', this.vengeUntil);
+    indicators.timed('phoenixAsh', this.phoenixUntil);
+    indicators.timed('overcharge', this.overchargeUntil);
+    indicators.timed('fusionCatalyst', this.hasteUntil);
+    indicators.timed('stoppedWatch', this.stopUntil);
+    indicators.timed('overheat', this.overheatUntil);
+    indicators.timed('counterMaster', this.counterUntil);
+    if (this.has('cliffDance') && this.low) indicators.active('cliffDance');
+    if (this.has('blizzardCore') && this.blizzard) indicators.active('blizzardCore');
+    if (this.has('ironCharge')) indicators.timed('ironCharge', now + this.sim.player.dodgeTime);
+    if (this.has('rallyFlag')) {
+      if (this.rallied) indicators.active('rallyFlag');
+      else indicators.charge('rallyFlag', this.stillTime, 1.5);
+    }
+    if (this.has('fuseChain')) indicators.charge('fuseChain', this.fuseKills % 15, 15);
+    if (this.has('painVault')) indicators.charge('painVault', this.vault, this.sim.relics.maxHp);
+    if (this.has('overcharge') && now >= this.overchargeUntil) indicators.charge('overcharge', this.activations % 5, 5);
+    if (this.has('casingStorm')) indicators.charge('casingStorm', this.sim.shotsFired % 20, 20);
+    if (this.has('overheat') && now >= this.overheatUntil) indicators.charge('overheat', this.basicHits, OVERHEAT_HITS);
+    if (this.has('vortexCharm') && this.vortexNext >= 0) indicators.cooldown('vortexCharm', this.vortexNext, 8);
+    if (this.has('stoppedWatch') && this.watchNext >= 0 && !this.timeStopped) indicators.cooldown('stoppedWatch', this.watchNext, 40);
+    if (this.has('manaBurst')) indicators.cooldown('manaBurst', this.burstReady, 6);
+    if (this.has('bloodWind')) indicators.charge('bloodWind', this.bloodStacks, 30);
+  }
+
   private addFx(kind: RelicFxKind, tone: RelicFxTone, at: Point, r: number, duration: number, to?: Point): void {
     if (this.fx.length > 160) this.fx.shift();
     this.fx.push({ kind, tone, x: at.x, y: at.y, r, life: duration, duration, ...(to ? { x2: to.x, y2: to.y } : {}) });
@@ -117,8 +149,7 @@ export class ExtraRelics {
   // ───────── 배율 ─────────
 
   get fireRateMultiplier(): number {
-    let m = 1;
-    if (this.has('slaughterDrum')) m *= 1 + 0.01 * this.drumStacks;
+    let m = 1 + 0.01 * this.activeDrumStacks;
     if (this.rallied) m *= 1.2;
     if (this.has('expansionSeal')) m *= 0.92;
     return m;
@@ -133,7 +164,11 @@ export class ExtraRelics {
   }
 
   get moveMultiplier(): number {
-    return this.has('slaughterDrum') && this.drumStacks >= 30 ? 1.15 : 1;
+    return this.activeDrumStacks >= 30 ? 1.15 : 1;
+  }
+
+  private get activeDrumStacks(): number {
+    return this.has('slaughterDrum') && this.now < this.drumLast + DRUM_DURATION ? this.drumStacks : 0;
   }
 
   get damageTakenMultiplier(): number {
@@ -263,8 +298,7 @@ export class ExtraRelics {
       else if (depth === 0 && ++this.fuseKills % 15 === 0) this.blastQueue.push({ x: e.x, y: e.y, r: 70, damage: e.maxHp * 0.12, depth: 1, boss: false, at });
     }
     if (this.has('slaughterDrum')) {
-      if (now - this.drumLast > 3) this.drumStacks = 0;
-      this.drumStacks = Math.min(30, this.drumStacks + 1);
+      this.drumStacks = Math.min(30, this.activeDrumStacks + 1);
       this.drumLast = now;
     }
     if (e.kind === 'elite') {
@@ -314,7 +348,7 @@ export class ExtraRelics {
     const now = this.now;
     if (this.has('overheat')) {
       if (now < this.overheatUntil) this.explode(t, 50, this.sim.relics.shotDamage() * 0.4, 'heat');
-      else if (++this.basicHits >= 30) {
+      else if (++this.basicHits >= OVERHEAT_HITS) {
         this.basicHits = 0;
         this.overheatUntil = now + 5;
         this.addFx('ring', 'heat', this.sim.player, 40, 0.5);

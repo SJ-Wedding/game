@@ -21,7 +21,8 @@ import {
   drawInfectionSmoke, drawLightning, drawPlayerShot, drawRiftBarrier, drawSpearAim, drawSpearStrike,
   drawMuzzleFlash,
 } from './weaponEffects';
-import { drawRelicEffects, drawRelicGround } from './relicEffects';
+import { drawRelicCharges, drawRelicEffects, drawRelicGround } from './relicEffects';
+import type { RelicCharge } from '../core/relicIndicators';
 import { drawResonance, drawResonanceDirection, drawTempestTrail, resonanceArt, tempestArt, type FusionArt } from './fusionEffects';
 import { CRESCENT_WAVE_DURATION, drawCrescentWave } from './roanCrescent';
 import { drawFlailTrail, drawMaceImpact, drawMaceQuake, drawMaceWeapon, maceLean } from './roanMaceEffects';
@@ -161,7 +162,7 @@ export class GameScene extends Phaser.Scene {
     const input = this.sampleInput();
     this.dodgeQueued = false;
     this.clickQueued = false;
-    const events = this.app.frame(deltaMs / 1000, input);
+    const { events, indicators } = this.app.frame(deltaMs / 1000, input);
     const sim = this.app.sim;
     this.touch?.setActive(this.app.screen === 'playing');
     if (sim) this.touch?.update(sim);
@@ -182,7 +183,7 @@ export class GameScene extends Phaser.Scene {
       if (sim.running) this.updateParticles(Math.min(deltaMs / 1000, 0.05));
       this.cameras.main.centerOn(Math.round(sim.player.x), Math.round(sim.player.y));
     }
-    this.draw(sim);
+    this.draw(sim, indicators?.charges);
   }
 
   /** 월드 좌표 → 브라우저 화면 좌표 (자동 테스트용) */
@@ -301,7 +302,7 @@ export class GameScene extends Phaser.Scene {
     this.bossImage.setTexture(this.arenaActors, ARENA_ACTOR_FRAMES.boss);
   }
 
-  private draw(sim: GameSim | null): void {
+  private draw(sim: GameSim | null, charges?: readonly RelicCharge[]): void {
     const ground = this.groundEffects;
     const g = this.g;
     ground.clear();
@@ -491,6 +492,7 @@ export class GameScene extends Phaser.Scene {
     const col = p.hurtFlash > 0 ? PALETTE.playerHurt : PALETTE.player;
     ground.fillStyle(0x070a11, 0.65).fillCircle(p.x, p.y + 2, p.r + 3);
     ground.lineStyle(2, col, blink ? 0.45 : 0.85).strokeCircle(p.x, p.y, p.r + 7);
+    if (charges?.length && p.hp > 0) drawRelicCharges(ground, p, charges, t);
     let latestSweep: GameSim['swordSweep'] = null;
     for (const sweep of sim.swordSweeps) {
       if (!sweep.wave && sweep.kind !== 'shock') latestSweep = sweep;

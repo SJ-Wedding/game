@@ -493,6 +493,34 @@
   display: grid; gap: .4em; width: min(24cqw, 23em); justify-items: start;
 }
 .hud-top-left .hud-left { position: relative; inset: auto; width: 100%; }
+.hud-relic-indicators {
+  display: grid; gap: .28em; min-width: 0; width: 100%;
+  --hud-indicator-size: clamp(30px, 3.4cqw, 46px);
+}
+.hud-relic-indicators:not(:has(.hud-indicator-strip:not(.hidden))) { display: none; }
+.hud-indicator-strip {
+  display: flex; gap: .28em; min-width: 0; overflow-x: auto; scrollbar-width: thin;
+  scrollbar-color: #536886 transparent; pointer-events: auto; overscroll-behavior-inline: contain;
+}
+.hud-indicator {
+  flex: 0 0 var(--hud-indicator-size); height: var(--hud-indicator-size);
+  --ui-corner: 4px; --ui-rim: 1px; --ui-edge: #edc977;
+  --ui-plate: linear-gradient(145deg, #27354c, #0a1426);
+  font-variant-numeric: tabular-nums;
+}
+.hud-indicator .relic-art { position: absolute; top: 0; left: 11%; width: 78%; }
+.hud-indicator-value, .hud-indicator-stacks {
+  position: absolute; padding: .06em .16em; color: #f6faff; background: #081323e8;
+  font-size: max(9px, .69em); font-weight: 800; line-height: 1.15; text-align: center;
+}
+.hud-indicator-value { inset: auto 1px 1px; white-space: nowrap; }
+.hud-indicator-stacks { top: 1px; right: 1px; color: var(--ui-gold); }
+.hud-indicator-stacks:empty { display: none; }
+.hud-charges .hud-indicator { --ui-edge: var(--charge-color); }
+.hud-charges .hud-indicator-value {
+  border-block-end: 2px solid transparent;
+  background: linear-gradient(90deg, var(--charge-color) var(--charge-fill), #101b2b 0) left bottom / 100% 2px no-repeat border-box, #081323e8;
+}
 .hud-menu, .hud-menu:is(:hover, :focus-visible) {
   display: inline-flex; align-items: center; justify-content: center; gap: .55em;
   padding: .42em .7em; border: 0; border-radius: 0; background: transparent; pointer-events: auto;

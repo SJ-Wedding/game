@@ -1,10 +1,45 @@
 import type { GameObjects } from 'phaser';
+import type { RelicId } from '../config/relics';
 import type { RelicFx, RelicFxTone } from '../core/relicsExtra';
+import type { RelicCharge } from '../core/relicIndicators';
 import type { GameSim } from '../core/sim';
-import type { Projectile } from '../core/types';
+import type { Player, Projectile } from '../core/types';
 
 type Graphics = GameObjects.Graphics;
 const TAU = Math.PI * 2;
+const CHARGE_COLORS: Partial<Record<RelicId, number>> = {
+  stormCore: 0x78edfa, slayerSeal: 0xf39dff, focusRing: 0x7df1bb, fifthBell: 0xffdc84,
+  bountyKnot: 0x92f0ac, lumenCycle: 0xabc3ff, calmShield: 0xc7f5ff, buckle: 0xf4e98b,
+  fuseChain: 0xffa66b, painVault: 0xff829b, overcharge: 0x9db5ff, casingStorm: 0xf4d47a,
+  overheat: 0xffa45c, rallyFlag: 0xffcd78, vortexCharm: 0xbc9cff, stoppedWatch: 0xd7dcff,
+  manaBurst: 0x8ef5dd, bloodWind: 0xff808d, weaponThrow: 0xa7cbff, bloodThirst: 0xff93b4,
+  bladeWave: 0x88efda, shadowStrike: 0xdd9cff, whirlwind: 0xffca8f, lumberjack: 0xe7db8c,
+};
+
+export function relicChargeColor(id: RelicId): number {
+  return CHARGE_COLORS[id] ?? 0x78edfa;
+}
+
+/** Keep only the three fullest arcs near the body so enemy attacks remain visible. */
+export function drawRelicCharges(ground: Graphics, player: Player, charges: readonly RelicCharge[], time: number): void {
+  const { x, y, r } = player;
+  const visible = charges.filter(({ progress }) => progress > 0).sort((a, b) => b.progress - a.progress).slice(0, 3);
+  for (const [index, { id, progress }] of visible.entries()) {
+    const radius = r + 13 + index * 5;
+    const color = relicChargeColor(id);
+    ground.lineStyle(3, 0x071320, 0.72).strokeCircle(x, y, radius);
+    if (progress < 1) {
+      ground.lineStyle(2, color, 0.64 + progress * 0.31);
+      ground.beginPath().arc(x, y, radius, -Math.PI / 2, -Math.PI / 2 + TAU * progress).strokePath();
+    } else {
+      ground.lineStyle(2, color, 0.9).strokeCircle(x, y, radius);
+      for (let i = 0; i < 3; i++) {
+        const angle = time * 1.65 + i * TAU / 3;
+        ground.fillStyle(color, 1).fillRect(Math.round(x + Math.cos(angle) * radius) - 2, Math.round(y + Math.sin(angle) * radius) - 2, 4, 4);
+      }
+    }
+  }
+}
 
 const TONE: Record<RelicFxTone, { main: number; core: number }> = {
   fuse: { main: 0xff8a3d, core: 0xffe3a0 },

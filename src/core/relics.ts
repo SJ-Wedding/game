@@ -6,6 +6,7 @@ import { PLAYER_BODY } from '../config/player';
 import { FUSION_RELIC_DAMAGE_BONUS, WEAPON_FUSIONS, type FusionId, type WeaponId } from '../config/weapons';
 import { bossInvulnerable } from './boss';
 import { clamp, dist } from './math';
+import type { RelicIndicators } from './relicIndicators';
 import type { Rng } from './rng';
 import type { GameSim } from './sim';
 import type { AttackId, Boss, Enemy, UpgradeChoice } from './types';
@@ -65,6 +66,8 @@ export class RelicEffects {
   private oathKills = 0;
   private bountyKills = 0;
   private lastMatchSpent = false;
+  private lastMatchUntil = -1;
+  private featherUntil = -1;
   private movingSince: number | null = null;
   private moving = false;
 
@@ -107,6 +110,38 @@ export class RelicEffects {
   has(id: RelicId): boolean { return this.owned.has(id); }
 
   private get now(): number { return this.sim.elapsed; }
+
+  appendIndicators(indicators: RelicIndicators): void {
+    const now = this.now;
+    const lastWhetstone = this.whetstoneStacks.at(-1);
+    if (lastWhetstone !== undefined) indicators.timed('whetstone', lastWhetstone, this.whetstoneStacks.length);
+    indicators.timed('windBoots', this.dodgeBoostUntil);
+    indicators.timed('cloak', this.cloakUntil);
+    indicators.timed('magnetCore', this.magnetUntil);
+    indicators.timed('alchemistFlask', this.alchemistUntil);
+    indicators.timed('migrantFeather', this.migrantUntil);
+    indicators.timed('lastMatch', this.lastMatchUntil);
+    indicators.timed('angelFeather', this.featherUntil);
+    if (this.has('pulseBarrel') && this.pulseActive) indicators.timed('pulseBarrel', now + 10 - (now - this.pulseFrom) % 10);
+    if (this.heartActive) indicators.active('heart');
+    if (this.has('lumenStaff') && this.still) indicators.active('lumenStaff');
+    if (this.has('mossCharm') && this.still && this.sim.player.hp < this.maxHp) indicators.active('mossCharm');
+    if (this.has('calmShield')) {
+      if (this.shieldReady) indicators.active('calmShield');
+      else indicators.charge('calmShield', now - this.lastHurtAt, 8);
+    }
+    if (this.has('buckle')) {
+      const movingFor = this.movingSince === null ? 0 : now - this.movingSince;
+      if (movingFor >= 2) indicators.active('buckle');
+      else indicators.charge('buckle', movingFor, 2);
+    }
+    if (this.has('stormCore')) indicators.charge('stormCore', this.stormDistance, 1500);
+    if (this.has('slayerSeal')) indicators.charge('slayerSeal', this.slayerReady ? 5 : this.slayerKills.filter((at) => now - at <= 2).length, 5);
+    if (this.has('focusRing')) indicators.charge('focusRing', this.focusHits, 30);
+    if (this.has('fifthBell')) indicators.charge('fifthBell', this.shotCount % 5, 5);
+    if (this.has('bountyKnot')) indicators.charge('bountyKnot', this.bountyKills % 12, 12);
+    if (this.has('lumenCycle')) indicators.charge('lumenCycle', this.cycleKills % 25, 25);
+  }
 
   acquire(id: RelicId): void {
     if (this.owned.has(id) || !relicAllowed(id, this.sim.loadout)) return;
@@ -512,6 +547,7 @@ export class RelicEffects {
     if (amount >= p.hp && this.has('lastMatch') && !this.lastMatchSpent) {
       this.lastMatchSpent = true;
       p.invuln = 2;
+      this.lastMatchUntil = now + p.invuln;
       p.hp = Math.max(1, p.hp);
       this.sim.extra.onRevive();
       return p.hp - 1;
@@ -537,6 +573,7 @@ export class RelicEffects {
     const p = this.sim.player;
     p.hp = this.maxHp * 0.5;
     p.invuln = Math.max(p.invuln, 1.5);
+    this.featherUntil = this.now + 1.5;
     for (const e of this.sim.enemies) {
       const d = dist(p.x, p.y, e.x, e.y);
       if (e.dead || d >= 200 + e.r) continue;

@@ -108,7 +108,11 @@ describe('유물 추가 기획안: 처치 연쇄', () => {
     for (let i = 0; i < 30; i++) s.damageEnemy(enemy(s, 300, 0, 1), 5);
     expect(s.relics.fireRate / rate).toBeCloseTo(1.3);
     expect(s.extra.moveMultiplier).toBe(1.15);
+    expect(s.readRelicIndicators().buffs).toContainEqual({ id: 'slaughterDrum', stacks: 30, seconds: 3 });
     steps(s, seconds(3.2));
+    expect(s.relics.fireRate).toBe(rate);
+    expect(s.extra.moveMultiplier).toBe(1);
+    expect(s.readRelicIndicators().buffs).toEqual([]);
     s.damageEnemy(enemy(s, 300, 0, 1), 5);
     expect(s.relics.fireRate / rate).toBeCloseTo(1.01);
   });
@@ -365,8 +369,12 @@ describe('유물 추가 기획안: 균열 사수', () => {
     const s = quiet(sim(ranger, ['overheat']));
     const e = enemy(s, 300, 0, 1e9);
     const near = enemy(s, 330, 0, 1e9);
-    for (let i = 0; i < 30; i++) s.damageEnemy(e, 1, 'basic');
+    for (let i = 0; i < 29; i++) s.damageEnemy(e, 1, 'basic');
+    expect(s.readRelicIndicators().charges).toContainEqual({ id: 'overheat', value: 29, target: 30, progress: 29 / 30 });
+    s.damageEnemy(e, 1, 'basic');
     expect(s.extra.overheatUntil).toBeGreaterThan(s.elapsed);
+    expect(s.readRelicIndicators().buffs).toContainEqual({ id: 'overheat', seconds: 5 });
+    expect(s.readRelicIndicators().charges).toEqual([]);
     s.damageEnemy(e, 1, 'basic');
     expect(near.hp).toBeLessThan(1e9);
   });

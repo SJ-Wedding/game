@@ -7,6 +7,7 @@ import { CHARACTER_SHOP, SHOP_TIMING, type CharacterShopId } from '../config/cha
 import { ESSENCE_IDS, ESSENCE_MAX_STACK, OPENING_RELIC_LEVEL, validCarry, validRelicIds, type EssenceId, type RelicId, type RelicSource } from '../config/relics';
 import { ExtraRelics } from './relicsExtra';
 import { RelicEffects, rollRelics } from './relics';
+import { RelicIndicators } from './relicIndicators';
 import { ARENA_CONFIG } from '../config/arena';
 import { BOSS_CONFIG } from '../config/boss';
 import { DIFFICULTY, ENEMY_CONFIG, ENEMY_SCALING, type DifficultyDef, type DifficultyId, type EnemyKind, type NormalEnemyKind } from '../config/enemies';
@@ -104,6 +105,15 @@ const ASSAULT_LINEUP = ['charger', 'spitter', 'charger', 'chaser', 'charger', 's
  * 시간은 step() 이 호출된 "틱" 수로만 흐른다. 일시정지/강화 선택/종료 상태에서는 step() 이 아무것도 하지 않는다.
  */
 export class GameSim {
+  readRelicIndicators(): RelicIndicators {
+    const indicators = new RelicIndicators(this.elapsed);
+    if (!this.relics.owned.size) return indicators;
+    this.relics.appendIndicators(indicators);
+    this.extra.appendIndicators(indicators);
+    if (this.loadout.character === 'roan') this.roan.appendIndicators(indicators);
+    return indicators;
+  }
+
   readonly seed: number;
   readonly difficulty: DifficultyId;
   /** 이 판의 난이도 몬스터 배율 */
