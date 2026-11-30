@@ -311,14 +311,14 @@ test.describe('성장 시스템', () => {
     await expect(page.getByTestId('outcome')).toHaveText('승리');
     const summary = page.getByTestId('damage-breakdown');
     await expect(summary).toContainText('평균 DPS');
-    await expect(summary).toContainText('초과 피해를 포함한 총 피해량');
+    await expect(summary).toContainText('평균 DPS는 초과 피해를 포함합니다.');
+    await expect(summary.getByRole('columnheader')).toHaveText(['공격', '총 피해량', '유효 피해', '적중 횟수', '평균 DPS']);
     const combatTime: number = await page.evaluate(() => (window as any).__rift.sim.result.combatTime);
-    for (const [id, damage, name] of [['basic', 8, '기본 사격'], ['echo', 1000, '메아리 사격'], ['volley', 100, '잔영 관통포']] as const) {
+    for (const [id, raw, effective, name] of [['basic', 8, 8, '기본 사격'], ['echo', 1000, 12, '메아리 사격'], ['volley', 100, 45, '잔영 관통포']] as const) {
       const row = summary.locator(`[data-attack="${id}"]`);
       await expect(row).toContainText(name);
-      await expect(row.locator('td').first()).toHaveText(String(damage));
-      await expect(row.locator('td').nth(1)).toHaveText('1');
-      await expect(row.locator('td').last()).toHaveText(String(Number((damage / combatTime).toFixed(1))));
+      const dps = Number((raw / combatTime).toFixed(1));
+      await expect(row.getByRole('cell')).toHaveText([String(raw), String(effective), '1', String(dps)]);
     }
   });
 
@@ -341,7 +341,7 @@ test.describe('성장 시스템', () => {
     await expect(page.getByTestId('outcome')).toHaveText('승리');
     const row = page.getByTestId('damage-breakdown').locator('[data-attack="bleed"]');
     await expect(row).toContainText('출혈');
-    await expect(row.locator('td').nth(1)).toHaveText('2');
+    await expect(row.getByRole('cell')).toHaveText(['107', '37', '2', /\d/]);
     expect(errors).toEqual([]);
   });
 
