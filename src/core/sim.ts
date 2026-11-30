@@ -132,6 +132,8 @@ export class GameSim {
   readonly extra = new ExtraRelics(this);
   /** 이번 틱의 이동 속도 (질주 엔진) */
   lastMoveSpeed = 0;
+  /** 빠른 사격: 추가 사격 시각 (없으면 −1) */
+  private extraVolleyAt = -1;
   private readonly rngRelic: Rng;
   private readonly previousRelics: ReadonlySet<RelicId>;
   /** 유물 효과 판정 전용 난수 (다른 난수 흐름을 바꾸지 않는다) */
@@ -472,6 +474,11 @@ export class GameSim {
       }
       p.fireCd = Math.max(0, p.fireCd);
     }
+    // 빠른 사격: 기본 사격 0.1초 뒤 한 번 더 쏜다
+    if (this.extraVolleyAt >= 0 && now >= this.extraVolleyAt - 1e-9) {
+      this.extraVolleyAt = -1;
+      if (fire && this.loadout.character !== 'roan') this.firePlayer(true);
+    }
   }
 
   /** 사거리 안에서 몸 가장자리까지 가장 가까운 적(보스 포함). 무적 연출 중인 보스는 제외. */
@@ -555,7 +562,8 @@ export class GameSim {
     this.facePlayer(dx, dy);
   }
 
-  private firePlayer(): void {
+  private firePlayer(extra = false): void {
+    if (!extra && this.relics.has('scatterSeal')) this.extraVolleyAt = this.elapsed + 0.1;
     const p = this.player;
     const s = this.stats;
     const n = Math.max(1, this.relics.projectileCount);

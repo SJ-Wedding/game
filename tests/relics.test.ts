@@ -297,13 +297,15 @@ describe('초반 전투 유물', () => {
     expect(enemies.map((e) => e.maxHp - e.hp)).toEqual([sim.stats.damage, sim.stats.damage, 0]);
   });
 
-  it('무쇠 공이와 산탄 인장의 피해 보너스는 기본탄에만 적용된다', () => {
+  it('무쇠 공이와 빠른 사격의 피해 보정은 기본탄에만 적용되고, 빠른 사격은 0.1초 뒤 한 번 더 쏜다', () => {
     const sim = makeSim({ carryRelics: ['anvil', 'scatterSeal'], presetUpgrades: { chain: 1 } });
     const enemy = sim.spawnEnemy('chaser', sim.player.x + 150, sim.player.y);
     enemy.hp = enemy.maxHp = 1000;
     sim.step(IDLE_INPUT);
-    expect(sim.playerShots).toHaveLength(2);
-    expect(sim.playerShots[0].damage).toBeCloseTo(sim.stats.damage * 1.55 * 0.82);
+    expect(sim.playerShots).toHaveLength(1);
+    expect(sim.playerShots[0].damage).toBeCloseTo(sim.stats.damage * 1.55 * 0.9);
+    for (let i = 0; i < 6; i++) sim.step(IDLE_INPUT);
+    expect(sim.shotsFired).toBe(2);
     expect(sim.relics.fireRate).toBeCloseTo(sim.stats.fireRate * 0.75);
     expect(enemy.maxHp - enemy.hp).toBeCloseTo(sim.weapons.baseDamage * 1.85);
   });
