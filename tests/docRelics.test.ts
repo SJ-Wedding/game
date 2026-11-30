@@ -443,7 +443,8 @@ describe('5장: 드랍 아이템 및 엘리트 연동', () => {
     boss.y = sim.player.y - 200;
     const hp = boss.hp;
     sim.useItem('bomb');
-    expect(hp - boss.hp).toBeCloseTo(boss.maxHp * 0.03 * 1.3);
+    // 피해 배율(연금술사의 병 +30%)과 무관한 최대 체력 3% 고정 피해
+    expect(hp - boss.hp).toBeCloseTo(boss.maxHp * 0.03);
   });
 
   it('균열 결정: 균열 수호자 처치 뒤 다음 레벨업 후보 1장은 희귀 이상', () => {
