@@ -668,7 +668,6 @@ export class GameSim {
     const density = this.relics.spawnMultiplier;
     this.spawnTimer += lerp(ph.interval[0], ph.interval[1], progress) / density;
     const weights = this.boss?.phase === 2 && ph.phase2Weights ? ph.phase2Weights : ph.weights;
-    const xpMultiplier = ph.xpMultiplier ?? 1;
     const flank = t >= RUN_CONFIG.finalAssaultAt && t < 720;
     const direction = flank ? this.escapeAngle() : undefined;
     for (let i = 0; i < ph.batch; i++) {
@@ -678,7 +677,7 @@ export class GameSim {
       const alive = this.enemies.length;
       if (alive >= Math.floor(ph.maxAlive * density)) continue;
       this.spawnLog.push({ tick: this.tick, kind, angle: pos.angle, distance: pos.distance });
-      this.spawnEnemy(kind, pos.x, pos.y).xp *= xpMultiplier;
+      this.spawnEnemy(kind, pos.x, pos.y);
     }
   }
 
@@ -746,7 +745,6 @@ export class GameSim {
       enemy.maxHp = Math.round(enemy.maxHp * ASSAULT_CONFIG.hpMultiplier);
       enemy.hp = enemy.maxHp;
       enemy.dmgMul *= ASSAULT_CONFIG.damageMultiplier;
-      enemy.xp *= ASSAULT_CONFIG.xpMultiplier;
       this.spawnLog.push({ tick: this.tick, kind, angle, distance: gate.distance, assault: true });
     }
   }
