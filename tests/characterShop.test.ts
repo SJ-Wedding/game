@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHARACTER_SHOP_COSTS, CHARACTER_SHOP_ITEMS } from '../src/config/characterShop';
 import type { Loadout } from '../src/config/characters';
+import { levelGrowth } from '../src/config/progression';
 import { makeSim } from './helpers';
 import type { GameSim } from '../src/core/sim';
 import { IDLE_INPUT } from '../src/core/types';
@@ -98,15 +99,16 @@ describe('캐릭터 전용 상점', () => {
     const first = target(pierce, 50);
     const second = target(pierce, 100);
     for (let i = 0; i < 18; i++) pierce.step(IDLE_INPUT);
-    expect(first.maxHp - first.hp).toBeCloseTo(26);
-    expect(second.maxHp - second.hp).toBeCloseTo(26 * 1.2);
+    const grow = levelGrowth(6).damage;
+    expect(first.maxHp - first.hp).toBeCloseTo(26 * grow);
+    expect(second.maxHp - second.hp).toBeCloseTo(26 * 1.2 * grow);
   });
 
   it.each([[5, 9 * 1.85], [6, 15 * 1.85 * 1.1]])('균열 사수 무기 조율은 Lv %d에 피해 %f를 준다', (presetLevel, damage) => {
     const sim = makeSim({ god: true, presetLevel, presetUpgrades: { chain: 1 }, meta: { rangerTuning: 5 } });
     target(sim, 100);
     sim.weapons.update(1 / 60);
-    expect(sim.damageByAttack.chain).toBeCloseTo(damage);
+    expect(sim.damageByAttack.chain).toBeCloseTo(damage * levelGrowth(presetLevel).damage);
   });
 
   it('융합 냉각기는 발동 간격을 단축하고 이탈 기동은 회피 이동이 끝난 뒤에 적용된다', () => {
@@ -133,18 +135,21 @@ describe('캐릭터 전용 상점', () => {
     expect(move.player.x - expired).toBeCloseTo(move.stats.moveSpeed / 60);
   });
 
-  it('재료 선별은 실제 무기 후보가 있는 Lv12에서 미보유 융합 짝을 넣는다', () => {
-    const roll = (seed: number, nextLevel: number, rank: number) => {
+  it('균열 사수 특수 무기 카드는 70% 확률로 합체 짝을 내고, 재료 선별은 그 확률을 레벨 제한 없이 올린다', () => {
+    const weaponCard = (seed: number, nextLevel: number, rank: number) => {
       const sim = makeSim({ seed, god: true, presetLevel: nextLevel - 1, presetUpgrades: { chain: 1 }, meta: { rangerParts: rank } });
       sim.gainXp(sim.xpNeeded);
       sim.step(IDLE_INPUT);
-      return sim.choices.filter((c) => c.kind === 'upgrade').map((c) => c.def.id);
+      const card = sim.choices.find((c) => c.kind === 'upgrade' && c.def.weapon);
+      return card?.kind === 'upgrade' ? card.def.id : null;
     };
-    const seeds = Array.from({ length: 32 }, (_, i) => i + 1);
-    for (const seed of seeds) expect(roll(seed, 11, 5)).toEqual(roll(seed, 11, 0));
-    expect(seeds.every((seed) => !roll(seed, 12, 0).includes('mark'))).toBe(true);
-    expect(seeds.some((seed) => roll(seed, 12, 5).includes('mark'))).toBe(true);
-    expect(seeds.every((seed) => !roll(seed, 13, 5).includes('mark'))).toBe(true);
+    const seeds = Array.from({ length: 60 }, (_, i) => i + 1);
+    // 연쇄 번개(Lv1)의 합체 짝: 낙뢰 표식(새 무기) 또는 연쇄 번개 강화
+    const hits = (level: number, rank: number) => seeds.filter((seed) => ['chain', 'mark'].includes(weaponCard(seed, level, rank) ?? '')).length;
+    expect(hits(4, 0)).toBeGreaterThan(seeds.length * 0.6);
+    expect(hits(4, 5)).toBeGreaterThan(hits(4, 0));
+    expect(hits(4, 5)).toBeGreaterThan(seeds.length * 0.85);
+    expect(hits(12, 0)).toBeGreaterThan(seeds.length * 0.6);
   });
 
   it('루멘은 재연쇄 대상 거리와 재적중 피해를 늘리고 포탑은 별도의 사거리와 둔화를 적용한다', () => {
@@ -174,15 +179,17 @@ describe('캐릭터 전용 상점', () => {
     expect(turrets[0]).toBe(initialTurret);
     sim.tick = 0;
     sim.hurtPlayer(10, '시험 공격');
-    expect(sim.player.hp).toBe(78);
+    // 6레벨 성장으로 최대 체력 85 → 89.25
+    const extra = 85 * (levelGrowth(6).maxHp - 1);
+    expect(sim.player.hp).toBeCloseTo(78 + extra);
     sim.player.invuln = 0;
     sim.tick = 3599;
     sim.hurtPlayer(10, '시험 공격');
-    expect(sim.player.hp).toBe(68);
+    expect(sim.player.hp).toBeCloseTo(68 + extra);
     sim.player.invuln = 0;
     sim.tick = 3600;
     sim.hurtPlayer(10, '시험 공격');
-    expect(sim.player.hp).toBe(61);
+    expect(sim.player.hp).toBeCloseTo(61 + extra);
   });
 
   it('로안 사거리·갑주·공격 간격은 자신의 기본 판정에 적용되고 반격은 첫 적중에서만 발동한다', () => {
@@ -193,11 +200,12 @@ describe('캐릭터 전용 상점', () => {
     expect(sim.relics.damageTaken('shot')).toBe(1);
     const enemy = target(sim, 130);
     sim.roan.update(true, true);
-    expect(enemy.maxHp - enemy.hp).toBeCloseTo(45 * 1.15);
+    const grow = levelGrowth(12).damage;
+    expect(enemy.maxHp - enemy.hp).toBeCloseTo(45 * 1.15 * grow);
     const hp = enemy.hp;
     sim.player.fireCd = 0;
     sim.roan.update(true, false);
-    expect(hp - enemy.hp).toBeCloseTo(45);
+    expect(hp - enemy.hp).toBeCloseTo(45 * grow);
   });
 
   it('로안 약점 파악은 Lv24에 열리고 전투 정비는 무기 선택 직후 잃은 체력을 회복한다', () => {
@@ -213,7 +221,12 @@ describe('캐릭터 전용 상점', () => {
     repair.gainXp(repair.xpNeeded);
     repair.step(IDLE_INPUT);
     const sword = repair.choices.findIndex((choice) => choice.kind === 'roanGear' && choice.gear.id === 'sword');
+    const hp = repair.player.hp;
+    const beforeMax = repair.relics.maxHp;
     expect(repair.choose(sword)).toBe(true);
-    expect(repair.player.hp).toBeCloseTo(110);
+    const max = repair.relics.maxHp;
+    const equipped = Math.min(max, hp + Math.max(0, max - beforeMax));
+    expect(repair.player.hp).toBeCloseTo(equipped + (max - equipped) * repair.characterShopBonus('roanRepair'));
+    expect(repair.player.hp).toBeGreaterThan(hp);
   });
 });

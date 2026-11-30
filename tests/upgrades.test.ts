@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { WEAPON_MAX_RANK } from '../src/config/weapons';
 import { PLAYER_BASE_STATS } from '../src/config/player';
+import { levelGrowth } from '../src/config/progression';
 import { UPGRADES, UPGRADE_BY_ID } from '../src/config/upgrades';
 import { Rng } from '../src/core/rng';
 import { computeStats, effectValue, healOnPick } from '../src/core/stats';
@@ -90,7 +91,7 @@ describe('강화 효과', () => {
       const grade = choice.kind === 'upgrade' ? choice.grade : 'common';
       sim.choose(idx);
       const bonus = effectValue({ stat: 'maxHp', op: 'add', value: 25, gradeValues: [25, 38, 50, 75] }, grade);
-      expect(sim.stats.maxHp).toBe(PLAYER_BASE_STATS.maxHp + bonus);
+      expect(sim.stats.maxHp).toBeCloseTo((PLAYER_BASE_STATS.maxHp + bonus) * levelGrowth(sim.level).maxHp);
       expect(sim.player.hp).toBeCloseTo(Math.min(sim.stats.maxHp, hp + healOnPick('vitality', grade)), 5);
     }
     expect(found).toBe(true);
@@ -116,14 +117,23 @@ describe('특수 무기 및 경험치 성장', () => {
     if (first.kind !== 'upgrade' || !first.def.weapon) throw new Error('새 무기 후보가 없습니다');
     expect(first.nextStack).toBe(1);
     expect(sim.choose(2)).toBe(true);
-    levelUp();
-    expect(sim.choices[2]).toMatchObject({ kind: 'upgrade', def: { id: first.def.id }, nextStack: 2 });
-    expect(sim.choose(2)).toBe(true);
-    expect(applyUpgrade(sim.stacks, first.def.id)).toBe(true);
+    // 레벨 3부터는 매 레벨 일반 2장 + 특수 무기 1장
+    for (let level = 3; level <= 5; level++) {
+      levelUp();
+      expect(sim.choices.slice(0, 2).every((c) => c.kind === 'upgrade' && !c.def.weapon)).toBe(true);
+      expect(sim.choices[2]).toMatchObject({ kind: 'upgrade', def: { weapon: expect.any(String) } });
+      expect(sim.choose(0)).toBe(true);
+      // 레벨 보상 유물 창은 넘긴다
+      while (sim.phase === 'levelup') sim.choose(0);
+    }
+    sim.stacks[first.def.id] = 3;
     expect(applyUpgrade(sim.stacks, first.def.id)).toBe(false);
-    const choices = rollRunChoices(new Rng(7), new Rng(8), sim.stacks, 6);
-    expect(choices).toHaveLength(3);
-    expect(choices.every((c) => c.kind !== 'upgrade' || !c.def.weapon)).toBe(true);
+    for (const level of [3, 4, 6, 7]) {
+      const choices = rollRunChoices(new Rng(level), new Rng(level + 1), sim.stacks, level);
+      expect(choices).toHaveLength(3);
+      expect(choices.filter((c) => c.kind === 'upgrade' && c.def.weapon)).toHaveLength(1);
+      expect(choices.some((c) => c.kind === 'upgrade' && c.def.id === first.def.id)).toBe(false);
+    }
   });
 
   it('특수 무기 피해는 단계마다 기본 무기 피해의 20%씩 늘고 기본탄은 그대로다', () => {

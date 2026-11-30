@@ -288,6 +288,22 @@ test.describe('성장 시스템', () => {
     expect(materialAttacks).toEqual([0, 0]);
   });
 
+  test('균열 사수 무기 카드에는 보유 무기와의 합체 재료 표시가 붙는다', async ({ page }) => {
+    await startRun(page, '&seed=41&god=1');
+    await page.evaluate(() => {
+      const sim = (window as any).__rift.sim;
+      Object.assign(sim.stacks, { chain: 1 });
+      const elite = sim.spawnEnemy('elite', sim.player.x + 150, sim.player.y);
+      sim.damageEnemy(elite, 1e6);
+    });
+    await expect(page.getByRole('heading', { name: '중간 보스 유물' })).toBeVisible();
+    await page.getByTestId('choice-0').click();
+    await expect(page.getByRole('heading', { name: '수호자의 무기 보상' })).toBeVisible();
+    const mark = page.locator('.card').filter({ hasText: '낙뢰 표식' });
+    await expect(mark.locator('.fusion-material')).toHaveText('합체 재료: 뇌광 연쇄 (연쇄 번개 Lv 1)');
+    await expect(page.locator('.fusion-material')).toHaveCount(1);
+  });
+
   test('삼중 선택의 인장은 세 번 선택할 수 있고 결과는 초과 피해를 포함한 공격별 피해량과 DPS를 표시한다', async ({ page }) => {
     await startRun(page, '&seed=43&god=1');
     await page.evaluate(() => (window as any).__rift.sim.relics.acquire('tripleChoice'));

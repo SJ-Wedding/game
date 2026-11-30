@@ -471,6 +471,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .status .upgrades .mastery-stack { flex-wrap: wrap; justify-content: center; }
 .mastery-total { flex-basis: 100%; color: #c0bfe0; }
 .mastery-bonus { color: #c7eaff; }
+.fusion-material { color: #ffd474; font-weight: 700; }
 
 .account-line { margin: 0.2em 0 0; font-size: 0.9em; opacity: 0.85; display: flex; gap: 0.6em; align-items: center; justify-content: center; flex-wrap: wrap; }
 .account-line button.small { font-size: 0.9em; padding: 0.25em 0.8em; }

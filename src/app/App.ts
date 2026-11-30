@@ -345,6 +345,7 @@ export class App {
       armory: sim.armoryOpen,
       specialist: sim.loadout.character !== 'ranger',
       masteryValue: (id) => sim.mastery(id),
+      fusionLabel: (id) => sim.fusionMaterialLabel(id),
       lumenMasteryDamageBonus: (extraPoints) => sim.lumenMasteryDamageBonus(extraPoints),
       bonusChoices: sim.bonusOpen ? sim.bonusChoicesLeft : 0,
       notice: sim.coinNotice,

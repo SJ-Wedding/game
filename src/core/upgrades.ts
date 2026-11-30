@@ -69,7 +69,10 @@ export function applyUpgrade(stacks: Stacks, id: UpgradeId): boolean {
   return true;
 }
 
-/** 레벨 2·5·8…에는 새 무기, 레벨 3·6·9…에는 보유 무기 강화를 제시한다. */
+/**
+ * 균열 사수 레벨업 후보. 레벨 2 는 새 무기 3장, 레벨 3 부터는 매 레벨 일반 2장 + 특수 무기 1장
+ * (새 무기 또는 보유 무기 강화). 합체 짝 우선은 Sim 이 무기 칸에 덧씌운다.
+ */
 export function rollRunChoices(
   rng: Rng,
   weaponRng: Rng,
@@ -90,14 +93,10 @@ export function rollRunChoices(
     if (opening.length) return opening;
   }
   const choices = rollChoices(rng, stacks, luck, exclude);
-  const acquireWeapon = level % 3 === 2;
-  const improveWeapon = level > 0 && level % 3 === 0;
   const onlyWeaponsRemain = choices[0].kind === 'fallback' && level > 0;
-  if (!acquireWeapon && !improveWeapon && !onlyWeaponsRemain) return choices;
+  if (level < 3 && !onlyWeaponsRemain) return choices;
 
-  const available = WEAPON_UPGRADES.filter((def) => (stacks[def.id] ?? 0) < def.maxStacks);
-  const preferred = available.filter((def) => acquireWeapon ? !stacks[def.id] : stacks[def.id] > 0);
-  const eligible = preferred.length ? preferred : acquireWeapon || onlyWeaponsRemain ? available : [];
+  const eligible = WEAPON_UPGRADES.filter((def) => (stacks[def.id] ?? 0) < def.maxStacks);
   if (!eligible.length) return choices;
   const fresh = eligible.filter((def) => !exclude.includes(def.id));
   const pool = fresh.length ? fresh : eligible;
@@ -105,6 +104,11 @@ export function rollRunChoices(
   const weapon: UpgradeChoice = { kind: 'upgrade', def, grade: rollGrade(weaponRng, luck), nextStack: (stacks[def.id] ?? 0) + 1 };
   if (choices[0].kind === 'fallback') return [weapon];
   return [...choices.slice(0, PROGRESSION_CONFIG.choiceCount - 1), weapon];
+}
+
+/** 일반 공격 강화(연사 숙련·분열 사격·날 선 탄환)를 고른 횟수 */
+export function attackPicks(stacks: Stacks): number {
+  return UPGRADES.filter((def) => def.category === 'attack').reduce((sum, def) => sum + (stacks[def.id] ?? 0), 0);
 }
 
 function masteryAvailable(loadout: Loadout, def: UpgradeDef, level: number, forms: readonly string[] = []): boolean {

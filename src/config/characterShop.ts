@@ -21,7 +21,7 @@ export const CHARACTER_SHOP = {
   rangerPierce: { character: 'ranger', name: '관통 탄피', effect: '기본탄 관통 후 피해', step: 0.04, unit: '%' },
   rangerTuning: { character: 'ranger', name: '무기 조율', effect: '일반 특수 무기 피해', step: 0.02, unit: '%', minLevel: 6 },
   rangerFusion: { character: 'ranger', name: '융합 냉각기', effect: '융합 발동 간격', step: -0.02, unit: '%' },
-  rangerParts: { character: 'ranger', name: '재료 선별', effect: '미획득 융합 짝 후보 확률', step: 0.05, unit: '%p', minLevel: 12 },
+  rangerParts: { character: 'ranger', name: '재료 선별', effect: '합체 짝 후보 확률', step: 0.05, unit: '%p' },
   rangerEscape: { character: 'ranger', name: '이탈 기동', effect: `회피 후 ${SHOP_TIMING.rangerEscape}초간 이동 속도`, step: 0.04, unit: '%' },
   lumenTurretPierce: { character: 'lumen', weapon: 'turret', name: '서리 관통탄', effect: '포탑 일반 사격 관통', step: 1, unit: '마리', costs: [100] },
   lumenCycle: { character: 'lumen', name: '마력 순환', effect: '번개 발동·포탑 설치 간격', step: -0.02, unit: '%', minLevel: 6 },

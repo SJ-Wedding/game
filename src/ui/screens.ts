@@ -1,3 +1,4 @@
+import type { UpgradeId } from '../config/upgrades';
 import { DIFFICULTY, DIFFICULTY_IDS, type DifficultyId } from '../config/enemies';
 import { CHARACTERS, CHARACTER_MAX_HP, CHARACTER_UPGRADES, LUMEN_WEAPONS, characterUpgradeValue, type CharacterId, type CharacterUpgradeId, type Loadout, type LumenWeapon } from '../config/characters';
 import { ROAN_GEAR_LEVELS, ROAN_UPGRADES, ROAN_WEAPONS, type RoanUpgradeId, type RoanWeaponId } from '../config/roan';
@@ -365,6 +366,8 @@ export class Screens {
     armory: boolean;
     specialist: boolean;
     masteryValue: (id: CharacterUpgradeId) => number;
+    /** 균열 사수: 보유 무기와 합체 재료인 무기 카드에 붙는 한 줄 */
+    fusionLabel?: (id: UpgradeId) => string | null;
     lumenMasteryDamageBonus: (extraPoints: number) => number;
     fusions: Iterable<FusionId>;
     bonusChoices: number;
@@ -406,6 +409,7 @@ export class Screens {
           ...(weapon && c.nextStack > 1 ? [el('span', { class: 'desc',
             text: `${WEAPON_RANK_EFFECTS[weapon].label} ${weaponRankEffect(weapon, c.nextStack - 1)} → ${weaponRankEffect(weapon, c.nextStack)}${WEAPON_RANK_EFFECTS[weapon].unit}`,
           })] : []),
+          ...(weapon && opts.fusionLabel?.(c.def.id) ? [el('small', { class: 'fusion-material', 'data-testid': `fusion-material-${i}`, text: opts.fusionLabel(c.def.id)! })] : []),
           ...(weapon === 'echo' ? [el('small', { class: 'mastery-bonus', text: `이번 판 처치가 누적됩니다 · 행운 1당 처치 스택 +${ECHO_GROWTH.luckPerPoint}` })] : []),
           el('span', { class: 'stack', text: weapon ? (c.nextStack === 1 ? `획득 즉시 자동 발동 · 최대 Lv ${c.def.maxStacks}` : `Lv ${c.nextStack - 1} → Lv ${c.nextStack} / 최대 Lv ${c.def.maxStacks}`) : c.nextStack === 1 ? '신규 강화' : `${c.nextStack - 1} → ${c.nextStack}중첩` }),
         );

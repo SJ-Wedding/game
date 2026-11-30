@@ -17,7 +17,7 @@ const rawXp = (level: number) => PROGRESSION_CONFIG.xpBase + PROGRESSION_CONFIG.
 
 describe('시작 능력치', () => {
   it('균열 사수는 체력 100으로 시작한다', () => {
-    expect(PLAYER_BASE_STATS).toMatchObject({ maxHp: 100, damage: 9, fireRate: 1.2, moveSpeed: 190, dodgeCooldown: 3.0, pickupRadius: 75 });
+    expect(PLAYER_BASE_STATS).toMatchObject({ maxHp: 100, damage: 9, fireRate: 1.2, moveSpeed: 190, dodgeCooldown: 3.0, pickupRadius: 110 });
     const sim = makeSim();
     expect(sim.player.hp).toBe(100);
     expect(sim.rerollsLeft).toBe(PROGRESSION_CONFIG.baseRerolls);
