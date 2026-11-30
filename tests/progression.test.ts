@@ -237,15 +237,25 @@ describe('처치 드랍 아이템', () => {
 
     const near = sim.spawnEnemy('charger', p.x + 300, p.y);
     const far = sim.spawnEnemy('charger', p.x + 1200, p.y);
-    near.hp = 100;
+    near.hp = near.maxHp = 1e6; // 체력과 상관없이 일반 몬스터는 즉사
+    const elite = sim.spawnEnemy('elite', p.x - 300, p.y);
     sim.useItem('bomb');
     expect(near.dead).toBe(true);
     expect(far.hp).toBe(far.maxHp);
+    // 균열 수호자는 고정 200에 방어·내구 적용 (어려움 방어 ×5, 내구 1.5 → 200 × (1/1.5 ÷ (1/1.5 + 1/3 × 5)))
+    expect(elite.maxHp - elite.hp).toBeCloseTo(200 * (2 / 3) / (2 / 3 + (1 / 3) * 5));
+    sim.spawnBoss();
+    const boss = sim.boss!;
+    boss.state = 'idle';
+    boss.x = p.x + 200;
+    boss.y = p.y;
+    sim.useItem('bomb');
+    expect(boss.hp).toBe(boss.maxHp); // 화약 상자가 없으면 보스 피해 0
 
     sim.pickups.push({ x: p.x + 900, y: p.y, kind: 'magnet', life: 1 });
     runTicks(sim, 70);
     expect(sim.pickups).toHaveLength(0); // 20초 수명이 다하면 사라짐 (여기선 1초)
-    expect(sim.itemsCollected).toBe(3);
+    expect(sim.itemsCollected).toBe(4);
   });
 
   it('바닥 아이템은 최대 개수를 넘지 않는다', () => {

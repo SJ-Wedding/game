@@ -943,6 +943,8 @@ export class GameSim {
     const damageTaken = (1 - resistance * resistanceMultiplier) * (1 - armor) / durability;
     let damage = amount * this.relics.damageMultiplier(e, basic, source) * scaleMonsterDefense(damageTaken, this.monster.defense);
     if ((basic && this.relics.executes(e)) || (source === 'sword' && this.roan.executes(e))) damage = Math.max(damage, e.hp);
+    // 균열 폭탄: 일반 몬스터는 배율·저항·방어를 무시하고 남은 체력만큼 확정 피해 (균열 수호자는 고정 200에 방어 적용)
+    if (source === 'bomb' && e.kind !== 'elite') damage = e.hp;
     const effective = Math.max(0, Math.min(e.hp, damage));
     e.hp -= damage;
     this.relics.onDamageEnemy(e);
@@ -974,7 +976,8 @@ export class GameSim {
     const basic = source === 'basic';
     const armor = basic ? BOSS_CONFIG.basicResistance
       : source === 'sword' ? BOSS_CONFIG.basicResistance * this.swordResistanceMultiplier(swordArmorPierce) : 0;
-    const damage = amount * this.relics.damageMultiplier(b, basic, source) * scaleMonsterDefense(1 - armor, this.monster.defense);
+    // 균열 폭탄(화약 상자): 보스 최대 체력의 3% 고정 피해
+    const damage = source === 'bomb' ? amount : amount * this.relics.damageMultiplier(b, basic, source) * scaleMonsterDefense(1 - armor, this.monster.defense);
     const effective = Math.min(b.hp, damage);
     b.hp = Math.max(0, b.hp - damage);
     if (b.hp > 0) this.extra.onHit(b, source);
