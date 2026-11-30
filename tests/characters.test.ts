@@ -3,6 +3,7 @@ import { SWORD, type Loadout } from '../src/config/characters';
 import { UPGRADE_BY_ID, type UpgradeId } from '../src/config/upgrades';
 import { rollRelics } from '../src/core/relics';
 import { Rng } from '../src/core/rng';
+import { levelGrowth } from '../src/config/progression';
 import { GameSim } from '../src/core/sim';
 import { IDLE_INPUT } from '../src/core/types';
 
@@ -43,7 +44,7 @@ it.each([[5, 9, 0], [6, 15, 1], [17, 15, 1], [18, 15, 2]])('균열 사수 Lv %d�
   const sim = new GameSim({ seed: 11, god: true, presetLevel });
   makeTarget(sim, 300);
   sim.step(IDLE_INPUT);
-  expect(sim.weapons.baseDamage).toBeCloseTo(damage);
+  expect(sim.weapons.baseDamage).toBeCloseTo(damage * levelGrowth(presetLevel).damage);
   expect(sim.playerShots[0].pierceLeft ?? 0).toBe(pierce);
 });
 

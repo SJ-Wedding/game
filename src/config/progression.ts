@@ -17,6 +17,14 @@ export const PROGRESSION_CONFIG = {
   choiceCount: 3,
   /** 끌려오는 경험치 보석 속도(px/초) */
   gemMagnetSpeed: 560,
+  /** 레벨 1 기준 레벨당 기본 능력치 증가 (합산). 상점·강화 배율과 곱해진다. */
+  levelGrowth: { damage: 0.015, maxHp: 0.01 },
+  /** 레벨업 선택을 마치고 전투가 다시 시작될 때 주는 무적 시간(초) */
+  levelUpInvuln: 0.5,
+  /** 균열 사수: 특수 무기 카드가 보유 무기의 합체 짝으로 나올 확률 (상점 '재료 선별'이 더해진다) */
+  fusionPartnerChance: 0.7,
+  /** 균열 사수: 고른 공격 강화 수가 floor(레벨 ÷ 이 값)보다 적으면 공격 강화 1장을 보장 */
+  attackGuaranteeEvery: 4,
   /** 후보가 없을 때 대신 나오는 선택지 */
   fallback: {
     id: 'recover',
@@ -37,4 +45,10 @@ const XP_DEFAULT_VISUAL = { color: 0x7cf4aa, size: 6 } as const;
 export function xpVisual(amount: number): { color: number; size: number } {
   for (const tier of XP_VISUALS) if (amount >= tier.min) return tier;
   return XP_DEFAULT_VISUAL;
+}
+
+/** 레벨 성장 배율: 레벨 1 = 1, 레벨당 공격력 +1.5%·최대 체력 +1% (합산) */
+export function levelGrowth(level: number): { damage: number; maxHp: number } {
+  const n = Math.max(0, level - 1);
+  return { damage: 1 + n * PROGRESSION_CONFIG.levelGrowth.damage, maxHp: 1 + n * PROGRESSION_CONFIG.levelGrowth.maxHp };
 }

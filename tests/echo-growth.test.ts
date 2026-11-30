@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ECHO_STAGE_THRESHOLDS, echoGrowth, WEAPON_FUSIONS } from '../src/config/weapons';
+import { ECHO_STAGE_THRESHOLDS, echoGrowth, FUSION_DAMAGE_MULTIPLIER, WEAPON_FUSIONS } from '../src/config/weapons';
 import type { GameSim } from '../src/core/sim';
 import { makeSim } from './helpers';
 
@@ -88,7 +88,7 @@ describe('메아리 사격 처치 성장', () => {
     const target = sim.spawnEnemy('chaser', sim.player.x + 120, sim.player.y);
     target.hp = 1e6;
     sim.weapons.update(1 / 60);
-    const damage = sim.weapons.baseDamage * WEAPON_FUSIONS.volley.damage * 1.25 * 1.4;
+    const damage = sim.weapons.baseDamage * WEAPON_FUSIONS.volley.damage * FUSION_DAMAGE_MULTIPLIER * 1.4;
     expect(sim.damageByAttack.volley).toBeCloseTo(damage);
     sim.tick += 58; // 기본 1.2초에서 처치 성장으로 0.96초가 됨
     sim.weapons.update(1 / 60);

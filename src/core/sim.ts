@@ -2,7 +2,7 @@ import {
   DEFAULT_LOADOUT, LUMEN, RANGER, characterUpgradeValue, lumenStarterMultiplier,
   type CharacterUpgradeId, type Loadout,
 } from '../config/characters';
-import { ECHO_GROWTH, FUSION_ARMOR_PIERCE, FUSION_IDS, WEAPON_FUSIONS, isFusionIngredient } from '../config/weapons';
+import { ECHO_GROWTH, FUSION_ARMOR_PIERCE, FUSION_IDS, WEAPON_FUSIONS, WEAPON_MAX_RANK, isFusionIngredient } from '../config/weapons';
 import { CHARACTER_SHOP, SHOP_TIMING, type CharacterShopId } from '../config/characterShop';
 import { ESSENCE_IDS, ESSENCE_MAX_STACK, OPENING_RELIC_LEVEL, validCarry, validRelicIds, type EssenceId, type RelicId, type RelicSource } from '../config/relics';
 import { ExtraRelics } from './relicsExtra';
@@ -12,11 +12,11 @@ import { ARENA_CONFIG } from '../config/arena';
 import { BOSS_CONFIG } from '../config/boss';
 import { DIFFICULTY, ENEMY_CONFIG, ENEMY_SCALING, type DifficultyDef, type DifficultyId, type EnemyKind, type NormalEnemyKind } from '../config/enemies';
 import { AUTO_COMBAT, COMBAT_REACH, PLAYER_BODY, type PlayerStats } from '../config/player';
-import { PROGRESSION_CONFIG } from '../config/progression';
+import { PROGRESSION_CONFIG, levelGrowth } from '../config/progression';
 import { RUN_CONFIG } from '../config/run';
 import { ASSAULT_CONFIG, SPAWN_EVENTS, SPAWN_PHASES, type SpawnPhase } from '../config/spawns';
 import { DROPS, DROP_CONFIG, type DropKind } from '../config/drops';
-import { ALL_UPGRADES, UPGRADE_BY_ID, WEAPON_UPGRADES, type UpgradeDef, type UpgradeId } from '../config/upgrades';
+import { ALL_UPGRADES, UPGRADES, UPGRADE_BY_ID, WEAPON_UPGRADES, type UpgradeDef, type UpgradeId } from '../config/upgrades';
 import { metaBonus, type MetaBonus, type MetaPurchases } from './meta';
 import { bossInvulnerable, createBoss, updateBoss } from './boss';
 import { createEnemy, updateEnemies } from './enemies';
@@ -49,7 +49,7 @@ function projectileVariant(shot: Projectile): AttackVariant | undefined {
     default: return undefined;
   }
 }
-import { applyUpgrade, luckFor, rollChoices, rollGrade, rollMasteryChoices, rollRunChoices, upgradeAvailable } from './upgrades';
+import { applyUpgrade, attackPicks, luckFor, rollChoices, rollGrade, rollMasteryChoices, rollRunChoices, upgradeAvailable } from './upgrades';
 
 /** Scale defense as the ratio of prevented damage to damage taken. */
 function scaleMonsterDefense(damageTaken: number, defense: number): number {
@@ -166,6 +166,8 @@ export class GameSim {
   level = 1;
   xp = 0;
   pendingLevels = 0;
+  /** 이번 선택 화면 묶음에서 레벨업을 하나 이상 골랐는가 (재개 시 무적) */
+  private levelUpPicked = false;
   choices: UpgradeChoice[] = [];
   pickOrder: string[] = [];
   /** 고른 강화(등급 포함) — 능력치 계산의 근거 */
@@ -1054,6 +1056,7 @@ export class GameSim {
       this.xp -= this.xpFor(this.level);
       this.level++;
       this.pendingLevels++;
+      this.refreshLevelStats();
       if (this.firstLevelUpAt === null) this.firstLevelUpAt = this.elapsed;
     }
   }
@@ -1065,7 +1068,7 @@ export class GameSim {
 
   private rollLevelChoices(exclude: UpgradeId[] = []) {
     const luck = luckFor(this.pendingLevel, this.meta.luck + this.stats.luck + this.relics.luckBonus);
-    // 시작 강화는 무기 후보 규칙(레벨 2·5·8…)을 따르지 않는다
+    // 시작 강화는 무기 후보 규칙(레벨 2 이상)을 따르지 않는다
     const level = this.startPickOpen ? 0 : this.pendingLevel;
     if (this.loadout.character === 'roan') {
       const gear = this.roanGearChoices(level);
@@ -1081,27 +1084,80 @@ export class GameSim {
     // 점술가의 카드: 후보 2개. 무기 후보(마지막 칸)는 남긴다.
     if (out.length > this.relics.choiceCount) out = [out[0], ...out.slice(out.length - this.relics.choiceCount + 1)];
     this.prioritizeFusionIngredient(out, level, exclude);
+    this.guaranteeAttackCard(out, level, luck, exclude);
     this.applyGradeRelics(out, luck, true);
     return out;
   }
 
+  /**
+   * 균열 사수 특수 무기 카드: 70%(+상점 '재료 선별') 확률로 보유 무기의 합체 짝을 낸다.
+   * 짝이 없으면 새 무기, 있으면 Lv3 미만인 쪽의 강화. 진행 중인 짝이 여럿이면 두 무기 레벨 합이 높은 쪽.
+   */
   private prioritizeFusionIngredient(choices: UpgradeChoice[], level: number, exclude: UpgradeId[]): void {
-    const chance = this.characterShopBonus('rangerParts', level);
-    if (!chance) return;
+    if (this.loadout.character !== 'ranger' || level < 3) return;
     const slot = choices.findIndex((choice) => choice.kind === 'upgrade' && choice.def.weapon);
     const current = choices[slot];
     if (current?.kind !== 'upgrade') return;
+    const partners = this.fusionPartners();
+    if (!partners.length || partners.includes(current.def.id)) return;
+    const chance = PROGRESSION_CONFIG.fusionPartnerChance + this.characterShopBonus('rangerParts', level);
+    if (this.rngWeapon.next() >= chance) return;
     const offered = new Set(choices.flatMap((choice) => choice.kind === 'upgrade' ? [choice.def.id] : []));
-    const missing = FUSION_IDS.flatMap((id) => {
-      if (this.weapons.fusions.has(id)) return [];
-      const [a, b] = WEAPON_FUSIONS[id].pair;
-      if (this.stacks[a] > 0 && !this.stacks[b]) return [b];
-      if (this.stacks[b] > 0 && !this.stacks[a]) return [a];
-      return [];
-    }).filter((id) => !offered.has(id) && !exclude.includes(id));
-    if (!missing.length || this.rngWeapon.next() >= chance) return;
-    const id = missing[this.rngWeapon.int(missing.length)];
-    choices[slot] = { ...current, def: UPGRADE_BY_ID[id], nextStack: 1 };
+    const open = partners.filter((id) => !offered.has(id));
+    const fresh = open.filter((id) => !exclude.includes(id));
+    const pool = fresh.length ? fresh : open;
+    if (!pool.length) return;
+    const id = pool[this.rngWeapon.int(pool.length)];
+    choices[slot] = { ...current, def: UPGRADE_BY_ID[id], nextStack: (this.stacks[id] ?? 0) + 1 };
+  }
+
+  /** 레벨업 카드 표시용: 이 무기가 보유 무기와 합체 재료이면 '합체 재료: 뇌광 연쇄 (낙뢰 표식 Lv 2)' */
+  fusionMaterialLabel(weapon: UpgradeId): string | null {
+    if (this.loadout.character !== 'ranger') return null;
+    for (const id of FUSION_IDS) {
+      if (this.weapons.fusions.has(id)) continue;
+      const pair: readonly string[] = WEAPON_FUSIONS[id].pair;
+      if (!pair.includes(weapon)) continue;
+      const other = pair.find((w) => w !== weapon) as UpgradeId;
+      if (!this.stacks[other]) continue;
+      return `합체 재료: ${WEAPON_FUSIONS[id].name} (${UPGRADE_BY_ID[other].name} Lv ${this.stacks[other]})`;
+    }
+    return null;
+  }
+
+  /** 합체에 가장 가까운(두 무기 레벨 합이 높은) 미완성 합체의 남은 재료 */
+  fusionPartners(): UpgradeId[] {
+    let best = 0;
+    let out: UpgradeId[] = [];
+    for (const id of FUSION_IDS) {
+      if (this.weapons.fusions.has(id)) continue;
+      const pair = WEAPON_FUSIONS[id].pair;
+      const score = (this.stacks[pair[0]] ?? 0) + (this.stacks[pair[1]] ?? 0);
+      if (!score) continue;
+      const missing = pair.filter((w) => (this.stacks[w] ?? 0) < WEAPON_MAX_RANK);
+      if (!missing.length) continue;
+      if (score > best) {
+        best = score;
+        out = [];
+      }
+      if (score === best) out.push(...missing);
+    }
+    return out;
+  }
+
+  /** 균열 사수: 고른 공격 강화가 floor(레벨 ÷ 4)보다 적고 후보에 공격 강화가 없으면 일반 카드 1장을 공격 강화로 바꾼다 */
+  private guaranteeAttackCard(choices: UpgradeChoice[], level: number, luck: number, exclude: UpgradeId[]): void {
+    if (this.loadout.character !== 'ranger' || level < 3) return;
+    if (attackPicks(this.stacks) >= Math.floor(level / PROGRESSION_CONFIG.attackGuaranteeEvery)) return;
+    const isGeneral = (c: UpgradeChoice) => c.kind === 'upgrade' && !c.def.weapon;
+    if (choices.some((c) => isGeneral(c) && c.kind === 'upgrade' && c.def.category === 'attack')) return;
+    const slot = choices.findIndex(isGeneral);
+    if (slot < 0) return;
+    const attacks = UPGRADES.filter((def) => def.category === 'attack');
+    const fresh = attacks.filter((def) => !exclude.includes(def.id));
+    const pool = fresh.length ? fresh : attacks;
+    const def = pool[this.rngUpgrade.int(pool.length)];
+    choices[slot] = { kind: 'upgrade', def, grade: rollGrade(this.rngUpgrade, luck), nextStack: (this.stacks[def.id] ?? 0) + 1 };
   }
 
   /** 이름 없는 계약(일반 등급 제외)과 균열 결정(희귀 이상 1장 보장) */
@@ -1220,7 +1276,20 @@ export class GameSim {
   }
 
   private computeStats(): PlayerStats {
-    return computeStats(this.picks, this.meta, this.loadout.character, this.loadout.character === 'roan' ? this.roan.baseOverrides : undefined);
+    const stats = computeStats(this.picks, this.meta, this.loadout.character, this.loadout.character === 'roan' ? this.roan.baseOverrides : undefined);
+    // 레벨 성장: 레벨 1 기준 레벨당 공격력 +1.5%, 최대 체력 +1% (합산, 다른 배율과 곱)
+    const growth = levelGrowth(this.level ?? 1);
+    stats.damage *= growth.damage;
+    stats.maxHp *= growth.maxHp;
+    return stats;
+  }
+
+  /** 레벨이 오르면 능력치를 다시 계산하고, 늘어난 최대 체력만큼 현재 체력도 채운다 */
+  private refreshLevelStats(): void {
+    const before = this.relics.maxHp;
+    this.stats = this.computeStats();
+    const gained = this.relics.maxHp - before;
+    if (gained > 0) this.player.hp = Math.min(this.relics.maxHp, this.player.hp + gained);
   }
 
   /** 레벨업 후보 중 하나를 선택. 남은 레벨업 있으면 다음 후보를 바로 보여준다. */
@@ -1263,12 +1332,18 @@ export class GameSim {
         this.rareApplied = false;
         this.pendingLevels--;
         this.startPickOpen = false;
+        this.levelUpPicked = true;
       }
       if (rewardLevel === OPENING_RELIC_LEVEL) this.pendingRewards.push('opening');
       else if (rewardLevel > 0 && rewardLevel % 5 === 0) this.pendingRewards.push('level');
     }
     this.openLevelUp();
     this.acc = 0;
+    // 레벨업 선택을 마치고 전투가 재개되면 잠시 무적 (선택 직후 피격 방지)
+    if ((this.phase as string) === 'combat' && this.levelUpPicked) {
+      this.levelUpPicked = false;
+      this.player.invuln = Math.max(this.player.invuln, PROGRESSION_CONFIG.levelUpInvuln);
+    }
     return true;
   }
 

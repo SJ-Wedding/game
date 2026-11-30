@@ -37,7 +37,7 @@ export const PLAYER_BASE_STATS = {
   /** 받는 피해 배율 (1 = 100%) */
   damageTaken: 1,
   /** 경험치 보석을 끌어당기는 거리(px) */
-  pickupRadius: 75,
+  pickupRadius: 110,
   /** 경험치 획득 배율 (1 = 100%) */
   xpGain: 1,
   luck: 0,

@@ -102,7 +102,7 @@ export const WEAPON_FUSIONS = {
 export type FusionId = keyof typeof WEAPON_FUSIONS;
 export const FUSION_IDS = Object.keys(WEAPON_FUSIONS) as FusionId[];
 export const FUSION_ARMOR_PIERCE = 0.6;
-export const FUSION_DAMAGE_MULTIPLIER = 1.25;
+export const FUSION_DAMAGE_MULTIPLIER = 2.2;
 export const FUSION_RELIC_DAMAGE_BONUS = 0.15;
 
 export function isFusionIngredient(fusions: Iterable<FusionId>, weapon: string): boolean {
