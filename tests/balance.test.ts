@@ -115,7 +115,7 @@ it('세 방향 증원을 2초 전에 예고하고 예고한 시각에 70마리�
     && enemy.reinforced);
   expect(reinforcements).toHaveLength(70);
   for (const enemy of reinforcements) {
-    expect(enemy.xp).toBe(ENEMY_CONFIG[enemy.kind].xp * 0.5);
+    expect(enemy.xp).toBe(ENEMY_CONFIG[enemy.kind].xp);
     expect(enemy.dmgMul).toBeCloseTo(8 * (1 + ENEMY_SCALING.damagePerMinute * 730 / 60) * 1.3);
   }
   expect(sim.assaultWarning).toBeNull();
