@@ -25,6 +25,11 @@ test('모바일 유물 HUD는 준비 상태를 우선 표시하고 공세 안내
   const detail = page.getByTestId('hud-indicator-detail');
   await expect(detail.locator('dd').filter({ hasText: '1,500 / 1,500' })).toBeVisible();
   await expect(detail.locator('dd')).toHaveCount(9);
+  const banner = page.getByTestId('hud-banner');
+  await expect.poll(async () => {
+    const popover = (await detail.boundingBox())!;
+    return (await banner.boundingBox())!.y >= popover.y + popover.height;
+  }).toBe(true);
   await detail.getByRole('button', { name: '닫기' }).tap();
   await page.getByTestId('hud-buffs').locator('[data-relic="alchemistFlask"]').tap();
   await expect(detail.locator('dd')).toHaveText(/\d+\.\d초/);
@@ -33,7 +38,7 @@ test('모바일 유물 HUD는 준비 상태를 우선 표시하고 공세 안내
     await page.setViewportSize({ width, height });
     await expect.poll(async () => {
       const row = (await charges.boundingBox())!;
-      const notice = (await page.getByTestId('hud-banner').boundingBox())!;
+      const notice = (await banner.boundingBox())!;
       const button = (await more.boundingBox())!;
       return notice.y >= row.y + row.height && button.x + button.width <= width;
     }).toBe(true);

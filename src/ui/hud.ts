@@ -111,11 +111,14 @@ export class Hud {
     ]);
     if (touch) {
       const observer = new ResizeObserver(() => {
-        const bottom = Math.max(topLeft.offsetTop + topLeft.offsetHeight, topRight.offsetTop + topRight.offsetHeight);
+        const detail = this.relicHud.detail.getBoundingClientRect();
+        const detailBottom = detail.height ? detail.bottom - root.getBoundingClientRect().top : 0;
+        const bottom = Math.max(topLeft.offsetTop + topLeft.offsetHeight, topRight.offsetTop + topRight.offsetHeight, detailBottom);
         root.style.setProperty('--hud-occupied-top', `${bottom}px`);
       });
       observer.observe(topLeft);
       observer.observe(topRight);
+      observer.observe(this.relicHud.detail);
     }
     root.append(topLeft, el('div', { class: 'hud-center ui-frame' }, [this.timer, this.timerSub]), topRight,
       this.bossBox,

@@ -97,7 +97,7 @@ export class RelicHud {
   private readonly charges: IndicatorStrip;
   private readonly detailTitle = el('strong');
   private readonly detailRows = el('dl');
-  private readonly detail = el('section', { class: 'hud-indicator-detail ui-frame hidden', 'data-testid': 'hud-indicator-detail' });
+  readonly detail = el('section', { class: 'hud-indicator-detail ui-frame hidden', 'data-testid': 'hud-indicator-detail' });
   private selection?: { strip: IndicatorStrip; id?: RelicId };
   readonly root: HTMLElement;
 
