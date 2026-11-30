@@ -7,6 +7,7 @@ import { FUSION_RELIC_DAMAGE_BONUS, WEAPON_FUSIONS, type FusionId, type WeaponId
 import { bossInvulnerable } from './boss';
 import { clamp, dist } from './math';
 import type { RelicIndicators } from './relicIndicators';
+import type { WeaponPower } from './weaponPower';
 import type { Rng } from './rng';
 import type { GameSim } from './sim';
 import type { AttackId, Boss, Enemy, UpgradeChoice } from './types';
@@ -497,9 +498,9 @@ export class RelicEffects {
   }
 
   /** 특수 무기 발동 직후 (불안정한 마력 코어). true 면 재사용 대기시간 즉시 초기화 */
-  onWeaponActivated(kind: WeaponId | FusionId): boolean {
-    this.sim.extra.onWeaponActivated(kind);
-    if (!this.has('unstableCore')) return false;
+  onWeaponActivated(kind: WeaponId | FusionId): { power: WeaponPower; resetCooldown: boolean } {
+    const power = this.sim.extra.onWeaponActivated(kind);
+    if (!this.has('unstableCore')) return { power, resetCooldown: false };
     const rng = this.sim.rngRelicFx;
     const reset = rng.next() < 0.25;
     if (rng.next() < 0.1 && !this.sim.options.god) {
@@ -507,7 +508,7 @@ export class RelicEffects {
       p.hp = Math.max(1, p.hp - this.maxHp * 0.05);
       p.hurtFlash = 0.15;
     }
-    return reset;
+    return { power, resetCooldown: reset };
   }
 
   /** 아이템을 주운 직후. full: 줍기 전에 체력이 가득 찼는가 */

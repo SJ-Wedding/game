@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import { collectErrors } from './util';
 
 test('선택하지 않은 후보도 도감에 남고, 새로고침 후 전투 통계에서 판을 다시 볼 수 있다', async ({ page }) => {
@@ -86,6 +87,8 @@ test('선택하지 않은 후보도 도감에 남고, 새로고침 후 전투 �
   await expect(received.getByRole('rowheader')).toHaveText(['몬스터 충돌', '그림자 망령의 접촉', '투사체', '가시 포자의 독침']);
   await expect(detail.locator('[data-attack="roan:sword"] th')).toHaveText('검');
   await expect(detail.locator('[data-attack-variant="sword"]')).toContainText('연격');
+  await expect(detail.getByRole('columnheader', { name: '유효 피해' })).toBeVisible();
+  await expect(detail.getByRole('table', { name: '구간별 전투' }).getByRole('rowheader')).toHaveText('0:00–1:05');
   await list.locator('[data-run-id]').first().click();
   await expect(detail).toContainText('마도공 루멘');
   await expect(detail).toContainText('받은 피해가 없습니다.');
@@ -93,6 +96,21 @@ test('선택하지 않은 후보도 도감에 남고, 새로고침 후 전투 �
   await expect(detail.locator('[data-attack-variant="chain"]')).toContainText('첫 번개');
   await page.getByLabel('모든 캐릭터').selectOption('lumen');
   await expect(list.locator('[data-run-id]')).toHaveCount(1);
+  await page.getByLabel('루멘 시작 무기').selectOption('turret');
+  await expect(list.locator('[data-run-id]')).toHaveCount(0);
+  await page.getByLabel('루멘 시작 무기').selectOption('chain');
+  await expect(list.locator('[data-run-id]')).toHaveCount(1);
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByTestId('history-csv').click()]);
+  expect(csv.suggestedFilename()).toBe('rift-arena-runs.csv');
+  const content = await readFile(await csv.path(), 'utf8');
+  expect(content).toContain('무기별 유효 피해');
+  expect(content).toContain('"lumen","chain","victory"');
+  expect(content).not.toContain('"roan"');
+  const [json] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'JSON 내보내기' }).click()]);
+  const exported = JSON.parse(await readFile(await json.path(), 'utf8'));
+  expect(exported).toHaveLength(1);
+  expect(exported[0].result.effectiveDamageByAttack.chain).toBeGreaterThan(0);
+  expect(exported[0].result.effectiveDamageByAttack.chain).toBeLessThan(exported[0].result.damageByAttack.chain);
   await page.getByLabel('모든 결과').selectOption('defeat');
   await expect(list.locator('[data-run-id]')).toHaveCount(0);
   await page.keyboard.press('Escape');

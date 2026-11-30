@@ -2,6 +2,9 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_RUN_BUILD': JSON.stringify(process.env.GITHUB_SHA?.slice(0, 7) ?? 'local'),
+  },
   // 상대 경로로 빌드해 어떤 하위 경로(GitHub Pages 등)에 올려도 동작하게 한다.
   base: './',
   build: {

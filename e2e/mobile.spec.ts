@@ -3,6 +3,45 @@ import { collectErrors, snap } from './util';
 
 test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 1, viewport: { width: 390, height: 844 } });
 
+test('모바일 유물 HUD는 준비 상태를 우선 표시하고 공세 안내와 겹치지 않는다', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/?dev=1&god=1&seed=37');
+  await page.getByTestId('play').tap();
+  await page.getByTestId('character-ranger').tap();
+  await page.getByTestId('hud-hp').waitFor();
+  await page.evaluate(() => {
+    const { sim, app } = (window as any).__rift;
+    for (const relic of ['overcharge', 'painVault', 'casingStorm', 'overheat', 'focusRing', 'stoppedWatch', 'vortexCharm', 'bountyKnot', 'stormCore', 'alchemistFlask']) sim.relics.acquire(relic);
+    sim.relics.onMove(true, 1500);
+    sim.relics.onItem('heal', true);
+    sim.player.fireCd = 10;
+    app.hud.flash('측면 공세 · 웨이브당 60마리', 30);
+  });
+  const charges = page.getByTestId('hud-charges');
+  await expect(charges.locator('[data-relic]').first()).toHaveAttribute('data-relic', 'stormCore');
+  const more = charges.getByRole('button', { name: /전체 보기/ });
+  await expect(more).toHaveText('+7');
+  await more.tap();
+  const detail = page.getByTestId('hud-indicator-detail');
+  await expect(detail.locator('dd').filter({ hasText: '1,500 / 1,500' })).toBeVisible();
+  await expect(detail.locator('dd')).toHaveCount(9);
+  await detail.getByRole('button', { name: '닫기' }).tap();
+  await page.getByTestId('hud-buffs').locator('[data-relic="alchemistFlask"]').tap();
+  await expect(detail.locator('dd')).toHaveText(/\d+\.\d초/);
+  await detail.getByRole('button', { name: '닫기' }).tap();
+  for (const [width, height] of [[320, 568], [390, 844], [568, 320], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => {
+      const row = (await charges.boundingBox())!;
+      const notice = (await page.getByTestId('hud-banner').boundingBox())!;
+      const button = (await more.boundingBox())!;
+      return notice.y >= row.y + row.height && button.x + button.width <= width;
+    }).toBe(true);
+    await expect(page.getByTestId('touch-stick')).toBeVisible();
+    await expect(page.getByTestId('touch-dodge')).toBeVisible();
+  }
+});
+
 test('터치 조작 배치를 바꿔도 이동과 회피가 동시에 되고 새로고침 후 배치가 유지된다', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/?dev=1&god=1&seed=1');

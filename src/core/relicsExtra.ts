@@ -5,6 +5,7 @@ import type { RelicId } from '../config/relics';
 import { bossInvulnerable } from './boss';
 import { clamp, dist, distToSegment } from './math';
 import type { RelicIndicators } from './relicIndicators';
+import { NORMAL_POWER, OVERCHARGED_POWER, type WeaponPower } from './weaponPower';
 import type { GameSim } from './sim';
 import type { AttackId, Boss, Enemy, Gem } from './types';
 
@@ -71,8 +72,6 @@ export class ExtraRelics {
   readonly cores: (Point & { until: number; damage: number })[] = [];
   // 주기 무기
   private activations = 0;
-  private overchargeKind: WeaponId | FusionId | null = null;
-  private overchargeUntil = -1;
   private readonly echoLock = new Map<string, number>();
   private hasteUntil = -1;
   // 밀집·정지
@@ -86,7 +85,7 @@ export class ExtraRelics {
   overheatUntil = -1;
   readonly marks = new Map<Target, { hits: number; until: number }>();
   // 루멘
-  readonly rods: (Point & { until: number; next: number; factor: number })[] = [];
+  readonly rods: (Point & { until: number; next: number; factor: number; power: WeaponPower })[] = [];
   blizzard: (Point & { r: number }) | null = null;
   private blizzardNext = 0;
   private burstReady = 0;
@@ -110,7 +109,6 @@ export class ExtraRelics {
     if (drumStacks) indicators.timed('slaughterDrum', this.drumLast + DRUM_DURATION, drumStacks);
     indicators.timed('vengeance', this.vengeUntil);
     indicators.timed('phoenixAsh', this.phoenixUntil);
-    indicators.timed('overcharge', this.overchargeUntil);
     indicators.timed('fusionCatalyst', this.hasteUntil);
     indicators.timed('stoppedWatch', this.stopUntil);
     indicators.timed('overheat', this.overheatUntil);
@@ -124,7 +122,7 @@ export class ExtraRelics {
     }
     if (this.has('fuseChain')) indicators.charge('fuseChain', this.fuseKills % 15, 15);
     if (this.has('painVault')) indicators.charge('painVault', this.vault, this.sim.relics.maxHp);
-    if (this.has('overcharge') && now >= this.overchargeUntil) indicators.charge('overcharge', this.activations % 5, 5);
+    if (this.has('overcharge')) indicators.charge('overcharge', this.activations % 5, 5);
     if (this.has('casingStorm')) indicators.charge('casingStorm', this.sim.shotsFired % 20, 20);
     if (this.has('overheat') && now >= this.overheatUntil) indicators.charge('overheat', this.basicHits, OVERHEAT_HITS);
     if (this.has('vortexCharm') && this.vortexNext >= 0) indicators.cooldown('vortexCharm', this.vortexNext, 8);
@@ -188,15 +186,8 @@ export class ExtraRelics {
   }
 
   /** 확장의 인장: 모든 범위. 과충전 중인 무기는 +30% */
-  areaMultiplier(kind?: WeaponId | FusionId): number {
-    let m = this.has('expansionSeal') ? 1.2 : 1;
-    if (kind && kind === this.overchargeKind && this.now < this.overchargeUntil) m *= 1.3;
-    return m;
-  }
-
-  /** 과충전 배터리: 다음 발동 피해 */
-  weaponDamageMultiplier(kind: WeaponId | FusionId): number {
-    return kind === this.overchargeKind && this.now < this.overchargeUntil ? 2.5 : 1;
+  areaMultiplier(power = NORMAL_POWER): number {
+    return (this.has('expansionSeal') ? 1.2 : 1) * power.area;
   }
 
   /** 기본탄 피해 (무기고 열쇠) */
@@ -370,14 +361,14 @@ export class ExtraRelics {
   }
 
   /** 특수 무기 발동 (과충전 배터리·융합 촉매) */
-  onWeaponActivated(kind: WeaponId | FusionId): void {
+  onWeaponActivated(kind: WeaponId | FusionId): WeaponPower {
     const now = this.now;
-    if (this.has('overcharge') && ++this.activations % 5 === 0) {
-      this.overchargeKind = kind;
-      this.overchargeUntil = now + 1.2;
-      this.addFx('ring', 'overcharge', this.sim.player, 46, 0.45);
-    }
     if (this.has('fusionCatalyst') && FUSION_KEYS.has(kind)) this.hasteUntil = now + 1.5;
+    if (this.has('overcharge') && ++this.activations % 5 === 0) {
+      this.addFx('ring', 'overcharge', this.sim.player, 46, 0.45);
+      return OVERCHARGED_POWER;
+    }
+    return NORMAL_POWER;
   }
 
   /** 마력 과부하: 이번 전용 무기 발동이 증폭되는가 */
@@ -468,9 +459,9 @@ export class ExtraRelics {
   }
 
   /** 뇌전 피뢰주 */
-  addRod(at: Point, factor: number): void {
+  addRod(at: Point, factor: number, power = NORMAL_POWER): void {
     if (this.rods.length >= 6) this.rods.shift();
-    this.rods.push({ x: at.x, y: at.y, until: this.now + 4, next: this.now + 1, factor });
+    this.rods.push({ x: at.x, y: at.y, until: this.now + 4, next: this.now + 1, factor, power });
   }
 
   // ───────── 매 틱 ─────────
@@ -603,9 +594,9 @@ export class ExtraRelics {
     compact(this.rods, (rod) => {
       if (now >= rod.next) {
         rod.next += 1;
-        const near = sim.enemies.filter((e) => !e.dead && dist(rod.x, rod.y, e.x, e.y) < 170 + e.r)
+        const near = sim.enemies.filter((e) => !e.dead && dist(rod.x, rod.y, e.x, e.y) < 170 * rod.power.area + e.r)
           .sort((a, b) => dist(rod.x, rod.y, a.x, a.y) - dist(rod.x, rod.y, b.x, b.y)).slice(0, 3);
-        for (const e of near) sim.weapons.strikeChain(rod, e, rod.factor);
+        for (const e of near) sim.weapons.strikeChain(rod, e, rod.factor, rod.power);
       }
       return now < rod.until;
     });

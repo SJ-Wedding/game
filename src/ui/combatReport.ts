@@ -42,12 +42,13 @@ function attackName(source: AttackId): string {
   return ATTACK_NAMES[source] ?? WEAPON_FUSIONS[source as FusionId]?.name ?? WEAPONS[source as WeaponId]?.name ?? source;
 }
 
-function damageRow(source: string, name: string, damage: number, hits: number | undefined, duration: number, sub = false): HTMLElement {
+function damageRow(source: string, name: string, damage: number, hits: number | undefined, duration: number, sub = false, effective?: number): HTMLElement {
   const dps = duration > 0 ? damage / duration : 0;
   const n1 = (n: number) => n.toFixed(1).replace(/\.0$/, '');
   return el('tr', sub ? { class: 'damage-variant', 'data-attack-variant': source } : { 'data-attack': source }, [
     el('th', { scope: 'row', text: name }),
     el('td', { text: n1(damage) }),
+    ...(effective === undefined ? [] : [el('td', { text: n1(effective) })]),
     el('td', { text: hits === undefined ? '–' : String(hits) }),
     el('td', { text: dps > 0 && dps < 0.1 ? '<0.1' : n1(dps) }),
   ]);
@@ -55,6 +56,7 @@ function damageRow(source: string, name: string, damage: number, hits: number | 
 
 export function damageBreakdown(result: RunResult, detailed = false): HTMLElement {
   const totals = result.damageByAttack ?? {};
+  const effectiveTotals = result.effectiveDamageByAttack;
   const primary = result.loadout?.character === 'roan' ? 'sword' : result.loadout?.character === 'lumen' ? result.loadout.weapon : 'basic';
   const sources = new Set<AttackId>([primary, ...(Object.keys(totals) as AttackId[]), ...(result.fusions ?? [])]);
   for (const { id } of result.upgrades) {
@@ -70,36 +72,39 @@ export function damageBreakdown(result: RunResult, detailed = false): HTMLElemen
     roan.set(detail.design, group);
   }
   const sumDamage = (rows: AttackDetail[]) => rows.reduce((sum, detail) => sum + detail.damage, 0);
+  const sumEffective = (rows: AttackDetail[]) => rows.reduce((sum, detail) => sum + (detail.effectiveDamage ?? 0), 0);
   const sumHits = (rows: AttackDetail[]) => rows.reduce((sum, detail) => sum + detail.hits, 0);
   const groups = [...sources].flatMap((source) => {
     const tracked = details.filter((detail) => detail.source === source);
     const byWeapon = tracked.filter((detail) => detail.design);
     const moves = tracked.filter((detail) => !detail.design);
     const damage = Math.max(0, (totals[source] ?? 0) - sumDamage(byWeapon));
+    const effective = effectiveTotals && Math.max(0, (effectiveTotals[source] ?? 0) - sumEffective(byWeapon));
     const hits = result.hitsByAttack ? (result.hitsByAttack[source] ?? 0) - sumHits(byWeapon) : undefined;
     if (byWeapon.length && (hits ?? 0) === 0 && damage < 0.0001) return [];
     const name = !detailed && source === 'sword' ? '검 베기' : attackName(source);
-    return [{ source: String(source), name, damage, hits, moves }];
+    return [{ source: String(source), name, damage, effective, hits, moves }];
   });
   for (const [design, moves] of roan) {
-    groups.push({ source: `roan:${design}`, name: roanDesignName(design), damage: sumDamage(moves), hits: sumHits(moves), moves });
+    groups.push({ source: `roan:${design}`, name: roanDesignName(design), damage: sumDamage(moves), effective: effectiveTotals && sumEffective(moves), hits: sumHits(moves), moves });
   }
-  const rows = groups.sort((a, b) => b.damage - a.damage).flatMap(({ source, name, damage, hits, moves }) => {
-    const total = damageRow(source, name, damage, hits, duration);
+  const rows = groups.sort((a, b) => b.damage - a.damage).flatMap(({ source, name, damage, effective, hits, moves }) => {
+    const total = damageRow(source, name, damage, hits, duration, false, effective);
     if (!moves.length) return [total];
     const variants = moves.sort((a, b) => b.damage - a.damage)
-      .map((move) => damageRow(move.source, VARIANT_NAMES[move.variant] ?? move.variant, move.damage, move.hits, duration, true));
+      .map((move) => damageRow(move.source, VARIANT_NAMES[move.variant] ?? move.variant, move.damage, move.hits, duration, true, effectiveTotals && (move.effectiveDamage ?? 0)));
     const remainingHits = hits === undefined ? undefined : hits - sumHits(moves);
     const remainingDamage = Math.max(0, damage - sumDamage(moves));
-    if ((remainingHits ?? 0) > 0 || remainingDamage > 0.0001) variants.push(damageRow(source, '일반 타격', remainingDamage, remainingHits, duration, true));
+    const remainingEffective = effective === undefined ? undefined : Math.max(0, effective - sumEffective(moves));
+    if ((remainingHits ?? 0) > 0 || remainingDamage > 0.0001) variants.push(damageRow(source, '일반 타격', remainingDamage, remainingHits, duration, true, remainingEffective));
     return [total, ...variants];
   });
   return el('details', { class: 'result-damage ui-frame', open: '', 'data-testid': 'damage-breakdown' }, [
     el('summary', { text: '공격별 피해량 · DPS' }),
-    el('small', { class: 'muted', text: '초과 피해를 포함한 총 피해량 ÷ 전체 전투 시간.' }),
+    el('small', { class: 'muted', text: effectiveTotals ? '유효 피해는 실제로 줄인 적 체력입니다. 평균 DPS는 초과 피해를 포함합니다.' : '초과 피해를 포함한 총 피해량 ÷ 전체 전투 시간.' }),
     el('div', { class: 'result-damage-scroll' }, [
       el('table', { class: 'stat-table' }, [
-        el('thead', {}, [el('tr', {}, [el('th', { text: '공격' }), el('th', { text: '총 피해량' }), el('th', { text: '적중 횟수' }), el('th', { text: '평균 DPS' })])]),
+        el('thead', {}, [el('tr', {}, [el('th', { text: '공격' }), el('th', { text: '총 피해량' }), ...(effectiveTotals ? [el('th', { text: '유효 피해' })] : []), el('th', { text: '적중 횟수' }), el('th', { text: '평균 DPS' })])]),
         el('tbody', {}, rows),
       ]),
     ]),

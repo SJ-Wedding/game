@@ -169,7 +169,7 @@ export const RELICS = {
   gemStorm: { source: 'level', symbol: '✶', name: '보석 폭풍', effect: '경험치 보석을 주울 때 4% 확률로 그 자리 반경 120px 폭발(1타 피해의 150%). 자석으로 끌려온 보석은 모두 폭발합니다(최대 30개).' },
   luckyStrike: { source: 'level', symbol: '☆', name: '행운의 일격', effect: '모든 공격이 (행운 × 1.5)% 확률로 피해 3배.' },
   riftCore: { source: 'elite', symbol: '⊚', name: '균열 핵 조각', effect: '균열 수호자가 죽은 자리에 4초간 균열 핵이 생겨 반경 260px 일반 적을 끌어당기고, 끝날 때 폭발합니다(수호자 최대 체력의 15%).' },
-  overcharge: { source: 'level', symbol: '▤', name: '과충전 배터리', effect: '특수 무기·전용 무기·합체 무기가 5번 발동할 때마다 다음 발동 피해 +150%, 범위 +30%.' },
+  overcharge: { source: 'level', symbol: '▤', name: '과충전 배터리', effect: '주기형 특수·전용·합체 무기의 매 5번째 발동 피해 +150%, 범위 +30%. 해당 공격의 투사체와 설치물에도 적용됩니다.' },
   echoBrand: { source: 'elite', symbol: '⟲', name: '메아리 각인', effect: '특수 무기·전용 무기로 처치하면 12% 확률로 그 무기가 0.2초 뒤 한 번 더 발동합니다(무기마다 2초에 1회).' },
   vortexCharm: { source: 'level', symbol: '❁', name: '소용돌이 부적', effect: '8초마다 반경 320px 일반 적을 몸 주위 120px까지 끌어당깁니다.' },
   expansionSeal: { source: 'level', symbol: '⤢', name: '확장의 인장', effect: '모든 범위(폭발·장판·충격파·특수 무기 반경·근접 거리) +20%. 공격 속도 −8%.' },

@@ -10,7 +10,7 @@ function memoryStorage() {
 interface Call { url: string; method: string; headers: Record<string, string>; body: unknown }
 
 /** Supabase 인증과 supabase/accounts.sql 의 서버 함수를 흉내 내는 가짜 서버 */
-function fakeServer() {
+function fakeServer(legacy = false) {
   const calls: Call[] = [];
   const profiles = new Map<string, { meta: unknown; records: unknown; rev: number }>();
   const accounts = new Map<string, { password: string; meta: unknown; records: unknown; rev: number }>();
@@ -40,8 +40,15 @@ function fakeServer() {
         const p = profiles.get(uid);
         return ok(p ? [{ account: null, ...p }] : []);
       }
+      case 'push_save_checked':
       case 'push_save': {
         const row = { meta: body.p_meta, records: body.p_records, rev: body.p_rev };
+        if (fn === 'push_save_checked') {
+          if (legacy) return { ok: false, status: 404, json: async () => ({ code: 'PGRST202' }) };
+          const previous = linked ? accounts.get(linked) : profiles.get(uid);
+          if (previous && previous.rev === row.rev && JSON.stringify([previous.meta, previous.records]) === JSON.stringify([row.meta, row.records])) return ok(null);
+          if ((previous?.rev ?? 0) !== body.p_expected_rev || row.rev <= body.p_expected_rev) return fail('save_conflict');
+        }
         if (linked) accounts.set(linked, { ...accounts.get(linked)!, ...row });
         else profiles.set(uid, row);
         return ok(null);
@@ -138,8 +145,44 @@ describe('계정 저장 (익명 계정)', () => {
   it('서버에 닿지 않아도 예외 없이 끝난다', async () => {
     const cloud = new CloudSave(memoryStorage(), async () => { throw new Error('offline'); });
     expect(await cloud.pull()).toBeNull();
-    await expect(cloud.push(defaultSave())).resolves.toBeUndefined();
+    await expect(cloud.push({ ...defaultSave(), cloudRev: 1 })).resolves.toBe('offline');
     expect(await cloud.login('tester', 'secret1')).toEqual({ ok: false, error: 'offline' });
+  });
+});
+
+describe('계정 저장 충돌', () => {
+  it.each([false, true])('다른 브라우저에서 바뀐 토큰과 구매를 덮어쓰지 않는다 (legacy=%s)', async (legacy) => {
+    const { fetchFn, accounts } = fakeServer(legacy);
+    const first = new CloudSave(memoryStorage(), fetchFn);
+    const second = new CloudSave(memoryStorage(), fetchFn);
+    await first.register('tester', 'secret1', withMeta(90, {}, 1));
+    expect(await second.login('tester', 'secret1')).toMatchObject({ ok: true, row: { rev: 1 } });
+    expect(await first.push({ ...withMeta(50, { damage: 1 }, 2), cloudBaseRev: 1 })).toBe('saved');
+    expect(await second.push({ ...withMeta(60, { xp: 1 }, 3), cloudBaseRev: 1 })).toBe('conflict');
+    expect(accounts.get('tester')).toMatchObject({ rev: 2, meta: { tokens: 50, purchases: { damage: 1 } } });
+  });
+
+  it('같은 브라우저에서 연달아 저장하면 앞선 요청이 확인한 버전을 사용한다', async () => {
+    const { fetchFn, profiles } = fakeServer();
+    const cloud = new CloudSave(memoryStorage(), fetchFn);
+    const first = cloud.push({ ...withMeta(100, {}, 1), cloudBaseRev: 0 });
+    const second = cloud.push({ ...withMeta(80, { damage: 1 }, 2), cloudBaseRev: 0 });
+    expect(await Promise.all([first, second])).toEqual(['saved', 'saved']);
+    expect(profiles.get('user-1')).toMatchObject({ rev: 2, meta: { tokens: 80 } });
+  });
+
+  it('같은 버전을 바탕으로 동시에 저장하면 하나만 반영한다', async () => {
+    const { fetchFn, accounts } = fakeServer();
+    const first = new CloudSave(memoryStorage(), fetchFn);
+    const second = new CloudSave(memoryStorage(), fetchFn);
+    await first.register('tester', 'secret1', withMeta(90, {}, 1));
+    await second.login('tester', 'secret1');
+    const results = await Promise.all([
+      first.push({ ...withMeta(50, { damage: 1 }, 2), cloudBaseRev: 1 }),
+      second.push({ ...withMeta(60, { xp: 1 }, 2), cloudBaseRev: 1 }),
+    ]);
+    expect(results.sort()).toEqual(['conflict', 'saved']);
+    expect(accounts.get('tester')?.rev).toBe(2);
   });
 });
 

@@ -1,5 +1,5 @@
 import { CHARACTERS, type CharacterId } from '../config/characters';
-import { DIFFICULTY } from '../config/enemies';
+import { DIFFICULTY, DIFFICULTY_IDS } from '../config/enemies';
 import { GRADES } from '../config/grades';
 import { ESSENCES, RELICS, relicDescription } from '../config/relics';
 import { UPGRADE_BY_ID } from '../config/upgrades';
@@ -15,6 +15,7 @@ import { CODEX_ENTRIES, CODEX_TABS, codexEntry, type CodexEntry, type CodexTab }
 import { codexMotion } from './codexMotion';
 import { damageBreakdown, roanDesignName, runEndReason } from './combatReport';
 import { el } from './dom';
+import { downloadRuns, runSegments } from './runExport';
 
 const countFormat = new Intl.NumberFormat('ko-KR');
 const damageFormat = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 });
@@ -266,13 +267,25 @@ function historyDetail(run: ArchivedRun): HTMLElement[] {
   const arena = ARENA_ART[arenaTheme(result.seed, difficulty)];
   const character = result.loadout?.character ?? 'ranger';
   const kills = Object.entries(arena.names).map(([kind, name]): [string, string] => [name, `${formatCount(result.killsByKind[kind] ?? 0)}마리`]);
+  const segments = runSegments(result);
+  const fusions = Object.entries(result.fusionTimes ?? {}).map(([id, at]): [string, string] =>
+    [WEAPON_FUSIONS[id as keyof typeof WEAPON_FUSIONS].name, formatTime(at)]);
   return [
     entryTitle(historyTitle(run), `${historyOutcome(run)} · ${DIFFICULTY[difficulty].name} · ${arena.name}`, shopSprite(portrait[character])),
     ...(result.cause === 'death' ? [] : [el('p', { class: 'archive-effect', text: runEndReason(result, arena) })]),
     facts([['날짜', dateLabel(run.endedAt)], ['생존 시간', formatTime(result.survivalTime)],
       ['처치', `${formatCount(result.kills)}마리`], ['도달 레벨', String(result.level)],
-      ['획득 토큰', run.tokens === null ? '—' : formatCount(run.tokens)], ['시드', String(result.seed)]], 'history-summary'),
+      ['획득 토큰', run.tokens === null ? '—' : formatCount(run.tokens)], ['시드', String(result.seed)],
+      ...(result.buildVersion ? [['패치', result.buildVersion] as const] : [])], 'history-summary'),
     historyReceivedAttacks(result, arena), historyWeapons(run), damageBreakdown(result, true), section('몬스터별 처치', facts(kills)),
+    ...(segments.length ? [section('구간별 전투', el('table', { class: 'stat-table', 'aria-label': '구간별 전투' }, [
+      el('thead', {}, [el('tr', {}, ['시간', '레벨', '처치', '피격', '받은 피해'].map((text) => el('th', { scope: 'col', text })))]),
+      el('tbody', {}, segments.map(({ from, to, level, kills, hits, damageTaken }) => el('tr', {}, [
+        el('th', { scope: 'row', text: `${formatTime(from)}–${formatTime(to)}` }),
+        ...[level, kills, hits, damageTaken].map((value) => el('td', { text: damageFormat.format(value) })),
+      ]))),
+    ]))] : []),
+    ...(fusions.length ? [section('융합 시각', facts(fusions))] : []),
     historyUpgrades(run), historyRelics(run),
   ];
 }
@@ -285,8 +298,13 @@ function selectFilter(label: string, values: readonly (readonly [string, string]
 export function buildHistory(snapshot: Promise<ArchiveSnapshot>, back: () => void): HTMLElement {
   const character = selectFilter('모든 캐릭터', Object.entries(CHARACTERS).map(([id, value]) => [id, value.name]));
   const outcome = selectFilter('모든 결과', [['victory', '클리어'], ['defeat', '미클리어']]);
+  const difficulty = selectFilter('모든 난이도', DIFFICULTY_IDS.map((id) => [id, DIFFICULTY[id].name]));
+  const starter = selectFilter('루멘 시작 무기', [['chain', WEAPONS.chain.name], ['turret', WEAPONS.turret.name]]);
+  const version = selectFilter('모든 패치', []);
+  const csv = el('button', { type: 'button', text: 'CSV 내보내기', disabled: '', 'data-testid': 'history-csv' });
+  const json = el('button', { type: 'button', text: 'JSON 내보내기', disabled: '' });
   const tally = el('span', { class: 'archive-tally', 'aria-live': 'polite' });
-  const toolbar = el('div', { class: 'archive-toolbar' }, [character, outcome, tally]);
+  const toolbar = el('div', { class: 'archive-toolbar' }, [character, outcome, difficulty, starter, version, csv, json, tally]);
   const entries = el('div', { class: 'archive-list ui-scroll', 'aria-label': '전투 목록', 'data-testid': 'history-list' });
   const paging = el('div', { class: 'archive-paging' });
   const detail = el('section', { class: 'archive-inspector ui-frame ui-scroll', 'aria-label': '전투 상세', 'data-testid': 'history-detail' }, [
@@ -297,6 +315,11 @@ export function buildHistory(snapshot: Promise<ArchiveSnapshot>, back: () => voi
   void snapshot.then((data) => {
     let page = 0;
     let selected: ArchivedRun | undefined;
+    let filtered: ArchivedRun[] = [];
+    const versions = [...new Set(data.runs.map(({ result }) => result.buildVersion).filter((value): value is string => Boolean(value)))];
+    version.append(...versions.map((value) => el('option', { value, text: value })));
+    csv.addEventListener('click', () => downloadRuns(filtered, 'csv'));
+    json.addEventListener('click', () => downloadRuns(filtered, 'json'));
     const prev = el('button', { type: 'button', text: '이전' });
     const next = el('button', { type: 'button', text: '다음' });
     const pages = el('span', { 'aria-live': 'polite' });
@@ -312,8 +335,12 @@ export function buildHistory(snapshot: Promise<ArchiveSnapshot>, back: () => voi
       }
     };
     function render(): void {
-      const filtered = data.runs.filter(({ result }) => (!character.value || (result.loadout?.character ?? 'ranger') === character.value)
-        && (!outcome.value || result.outcome === outcome.value));
+      filtered = data.runs.filter(({ result }) => (!character.value || (result.loadout?.character ?? 'ranger') === character.value)
+        && (!outcome.value || result.outcome === outcome.value)
+        && (!difficulty.value || (result.difficulty ?? 'hard') === difficulty.value)
+        && (!starter.value || (result.loadout?.character === 'lumen' && result.loadout.weapon === starter.value))
+        && (!version.value || result.buildVersion === version.value));
+      csv.disabled = json.disabled = filtered.length === 0;
       const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
       page = Math.max(0, Math.min(totalPages - 1, page));
       const visible = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -330,8 +357,7 @@ export function buildHistory(snapshot: Promise<ArchiveSnapshot>, back: () => voi
         : '아직 전투 기록이 없습니다. 전투를 끝내면 승패와 상세 기록이 저장됩니다.' }));
     }
     const filter = () => { page = 0; selected = undefined; render(); };
-    character.addEventListener('change', filter);
-    outcome.addEventListener('change', filter);
+    for (const control of [character, outcome, difficulty, starter, version]) control.addEventListener('change', filter);
     render();
     toolbar.append(...persistenceNotice(data));
   });

@@ -48,7 +48,7 @@ export class Hud {
   private xpBatchAt = 0;
   private xpHideAt = 0;
   private relicBox: HTMLElement;
-  private readonly relicHud = new RelicHud();
+  private readonly relicHud: RelicHud;
   private relicSlots: HTMLElement;
   private moreRelics: HTMLButtonElement;
   private lastRelics = -1;
@@ -60,6 +60,7 @@ export class Hud {
 
   constructor(root: HTMLElement, private readonly touch = false) {
     this.root = root;
+    this.relicHud = new RelicHud(touch);
     root.replaceChildren();
     this.hpFill = el('div', { class: 'fill' });
     this.hpText = el('span', { class: 'label', 'data-testid': 'hud-hp' });
@@ -95,19 +96,28 @@ export class Hud {
       el('span', { class: 'hud-menu-bars', 'aria-hidden': 'true' }), '메뉴',
     ]);
 
-    root.append(
-      el('div', { class: 'hud-top-left' }, [
-        this.menu,
-        el('div', { class: 'hud-left ui-frame' }, [
-          this.hpText,
-          el('div', { class: 'bar hp' }, [this.hpFill]),
-          this.dodgeBox,
-          this.swordForms,
-        ]),
-        this.relicHud.root,
+    const topLeft = el('div', { class: 'hud-top-left' }, [
+      this.menu,
+      el('div', { class: 'hud-left ui-frame' }, [
+        this.hpText,
+        el('div', { class: 'bar hp' }, [this.hpFill]),
+        this.dodgeBox,
+        this.swordForms,
       ]),
-      el('div', { class: 'hud-center ui-frame' }, [this.timer, this.timerSub]),
-      el('div', { class: 'hud-right' }, [el('div', { class: 'hud-kills ui-frame' }, [this.kills]), this.relicBox, this.recipes]),
+      this.relicHud.root,
+    ]);
+    const topRight = el('div', { class: 'hud-right' }, [
+      el('div', { class: 'hud-kills ui-frame' }, [this.kills]), this.relicBox, this.recipes,
+    ]);
+    if (touch) {
+      const observer = new ResizeObserver(() => {
+        const bottom = Math.max(topLeft.offsetTop + topLeft.offsetHeight, topRight.offsetTop + topRight.offsetHeight);
+        root.style.setProperty('--hud-occupied-top', `${bottom}px`);
+      });
+      observer.observe(topLeft);
+      observer.observe(topRight);
+    }
+    root.append(topLeft, el('div', { class: 'hud-center ui-frame' }, [this.timer, this.timerSub]), topRight,
       this.bossBox,
       this.banner,
       this.chips,

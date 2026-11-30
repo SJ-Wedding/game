@@ -494,7 +494,7 @@
 }
 .hud-top-left .hud-left { position: relative; inset: auto; width: 100%; }
 .hud-relic-indicators {
-  display: grid; gap: .28em; min-width: 0; width: 100%;
+  position: relative; display: grid; gap: .28em; min-width: 0; width: 100%;
   --hud-indicator-size: clamp(30px, 3.4cqw, 46px);
 }
 .hud-relic-indicators:not(:has(.hud-indicator-strip:not(.hidden))) { display: none; }
@@ -506,8 +506,20 @@
   flex: 0 0 var(--hud-indicator-size); height: var(--hud-indicator-size);
   --ui-corner: 4px; --ui-rim: 1px; --ui-edge: #edc977;
   --ui-plate: linear-gradient(145deg, #27354c, #0a1426);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums; padding: 0; touch-action: manipulation;
 }
+.hud-indicator:is(:hover, :focus-visible) { border: 0; background: transparent; outline: 1px solid var(--ui-edge); outline-offset: -2px; }
+.hud-indicator-more { color: var(--ui-cyan); font-size: 1em; font-weight: 850; --ui-edge: #738cb0; }
+.hud-indicator-detail {
+  position: absolute; z-index: 1; top: calc(100% + .35em); left: 0; width: max-content; max-width: min(75cqw, 26em);
+  max-height: 35cqh; overflow: auto; padding: .6em; pointer-events: auto;
+  --ui-plate: #101d30; --ui-edge: #748db2;
+}
+.hud-indicator-detail header, .hud-indicator-detail dl > div { display: flex; align-items: center; justify-content: space-between; gap: 1em; }
+.hud-indicator-detail button { padding: .22em .45em; }
+.hud-indicator-detail dl { margin: .35em 0 0; }
+.hud-indicator-detail dl > div { min-height: 2em; border-top: 1px solid #50698b80; }
+.hud-indicator-detail dd { margin: 0; text-align: right; color: var(--ui-cyan); white-space: nowrap; }
 .hud-indicator .relic-art { position: absolute; top: 0; left: 11%; width: 78%; }
 .hud-indicator-value, .hud-indicator-stacks {
   position: absolute; padding: .06em .16em; color: #f6faff; background: #081323e8;
@@ -556,8 +568,10 @@
 .touch-game .hud-right { max-width: min(25cqw, 16em); }
 .touch-game .hud-recipes, .touch-game .relic-overflow { min-height: 30px; touch-action: manipulation; }
 .touch-game .boss-bar { width: min(72cqw, 35em); top: 23%; bottom: auto; }
-.touch-game .banner { top: 16%; font-size: 1.08em; max-width: min(82cqw, 27em); }
-.touch-game #hud:has(.boss-bar:not(.hidden)) .banner { top: 31%; }
+.touch-game .hud-relic-indicators { --hud-indicator-size: 28px; }
+.touch-game .hud-indicator-strip { overflow: visible; }
+.touch-game .banner { top: max(16%, calc(var(--hud-occupied-top, 0px) + .5em)); font-size: 1.08em; max-width: min(82cqw, 27em); }
+.touch-game #hud:has(.boss-bar:not(.hidden)) .banner { top: max(31%, calc(var(--hud-occupied-top, 0px) + .5em)); }
 .touch-game .hud-xp { font-size: .89em; }
 
 .touch-stick, .touch-dodge {
@@ -602,7 +616,7 @@
 @media (orientation: landscape) {
   #app.touch-game { --touch-dock: clamp(31px, 9vmin, 46px); }
   .touch-game .boss-bar { top: auto; bottom: calc(var(--hud-edge) + var(--hud-xp-height) + .55em); width: min(48cqw, 32em); }
-  .touch-game #hud:has(.boss-bar:not(.hidden)) .banner { top: 17%; }
+  .touch-game #hud:has(.boss-bar:not(.hidden)) .banner { top: max(17%, calc(var(--hud-occupied-top, 0px) + .5em)); }
 }
 @container (width <= 620px) {
   .touch-game .character-card {

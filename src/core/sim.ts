@@ -26,7 +26,7 @@ import { deriveSeed, Rng } from './rng';
 import { computeStats, emptyStacks, healOnPick, picksFromCounts, type Stacks, type UpgradePick } from './stats';
 import type {
   AttackDetail, AttackId, AttackVariant, Boss, Enemy, Gem, Hazard, IncomingAttackKind, InputState, Pickup, Player, Projectile,
-  ReceivedAttack, RunEndCause, RunOutcome, RunResult,
+  ReceivedAttack, RunCheckpoint, RunEndCause, RunOutcome, RunResult,
   SimEvent, SimEventType, UpgradeChoice,
 } from './types';
 import { WeaponSystem } from './weapons';
@@ -99,6 +99,9 @@ interface AssaultWarning {
 
 
 const ASSAULT_LINEUP = ['charger', 'spitter', 'charger', 'chaser', 'charger', 'spitter', 'chaser', 'chaser'] as const;
+
+const CHECKPOINT_TICKS = new Set([120, ENEMY_SCALING.resistanceAt, RUN_CONFIG.finalAssaultAt, RUN_CONFIG.bossAt, RUN_CONFIG.timeLimit]
+  .map((seconds) => seconds * RUN_CONFIG.tickRate));
 
 /**
  * 전투 규칙 전체. Phaser·DOM 에 의존하지 않으므로 Node 에서 테스트·시뮬레이션할 수 있다.
@@ -193,9 +196,14 @@ export class GameSim {
   dodges = 0;
   damageTakenTotal = 0;
   readonly damageByAttack: Partial<Record<AttackId, number>> = {};
+  readonly effectiveDamageByAttack: Partial<Record<AttackId, number>> = {};
   readonly hitsByAttack: Partial<Record<AttackId, number>> = {};
   private readonly attackDetails = new Map<string, AttackDetail>();
   private readonly receivedAttacks = new Map<string, ReceivedAttack>();
+  private readonly checkpoints: RunCheckpoint[] = [];
+  private readonly fusionTimes: NonNullable<RunResult['fusionTimes']> = {};
+  private receivedHits = 0;
+  private receivedDamage = 0;
   private fatalHit: ReceivedAttack | null = null;
   private readonly startingTick: number;
   firstLevelUpAt: number | null = null;
@@ -366,6 +374,7 @@ export class GameSim {
     this.updateGems(dt);
     this.updatePickups(dt);
     this.cleanup();
+    if (CHECKPOINT_TICKS.has(this.tick)) this.captureCheckpoint();
     this.checkEnd();
     if (this.phase === 'combat' && (this.pendingLevels || this.pendingRewards.length)) this.openLevelUp();
     return true;
@@ -603,6 +612,8 @@ export class GameSim {
     this.damageTakenTotal += dmg;
     const hpLost = hpBefore - p.hp;
     if (hpLost > 0) {
+      this.receivedHits++;
+      this.receivedDamage += hpLost;
       const key = `${kind}:${source}`;
       const attack = this.receivedAttacks.get(key) ?? { kind, source, hits: 0, damage: 0 };
       attack.hits++;
@@ -885,9 +896,10 @@ export class GameSim {
     compact(this.enemyShots, (s) => s.life > 0 && this.inArena(s.x, s.y));
   }
 
-  private recordAttackDamage(source: AttackId | undefined, damage: number, variant?: AttackVariant, weapon?: RoanDesign): void {
+  private recordAttackDamage(source: AttackId | undefined, damage: number, effective: number, variant?: AttackVariant, weapon?: RoanDesign): void {
     if (!source || !(damage > 0)) return;
     this.damageByAttack[source] = (this.damageByAttack[source] ?? 0) + damage;
+    this.effectiveDamageByAttack[source] = (this.effectiveDamageByAttack[source] ?? 0) + effective;
     this.hitsByAttack[source] = (this.hitsByAttack[source] ?? 0) + 1;
     const design = source === 'sword' || source === 'bleed' ? weapon ?? this.roan.design : undefined;
     if (variant === undefined && design === undefined) return;
@@ -895,10 +907,11 @@ export class GameSim {
     const key = `${source}:${design ?? ''}:${move}`;
     let detail = this.attackDetails.get(key);
     if (!detail) {
-      detail = { source, variant: move, ...(design ? { design } : {}), damage: 0, hits: 0 };
+      detail = { source, variant: move, ...(design ? { design } : {}), damage: 0, effectiveDamage: 0, hits: 0 };
       this.attackDetails.set(key, detail);
     }
     detail.damage += damage;
+    detail.effectiveDamage = (detail.effectiveDamage ?? 0) + effective;
     detail.hits++;
   }
 
@@ -924,10 +937,11 @@ export class GameSim {
     const damageTaken = (1 - resistance * resistanceMultiplier) * (1 - armor) / durability;
     let damage = amount * this.relics.damageMultiplier(e, basic, source) * scaleMonsterDefense(damageTaken, this.monster.defense);
     if ((basic && this.relics.executes(e)) || (source === 'sword' && this.roan.executes(e))) damage = Math.max(damage, e.hp);
+    const effective = Math.max(0, Math.min(e.hp, damage));
     e.hp -= damage;
     this.relics.onDamageEnemy(e);
     if (e.hp > 0) this.extra.onHit(e, source);
-    this.recordAttackDamage(source, damage, variant, design);
+    this.recordAttackDamage(source, damage, effective, variant, design);
     e.flash = 0.08;
     this.emit('hit', e.x, e.y);
     if (e.hp <= 0) {
@@ -955,9 +969,10 @@ export class GameSim {
     const armor = basic ? BOSS_CONFIG.basicResistance
       : source === 'sword' ? BOSS_CONFIG.basicResistance * this.swordResistanceMultiplier(swordArmorPierce) : 0;
     const damage = amount * this.relics.damageMultiplier(b, basic, source) * scaleMonsterDefense(1 - armor, this.monster.defense);
+    const effective = Math.min(b.hp, damage);
     b.hp = Math.max(0, b.hp - damage);
     if (b.hp > 0) this.extra.onHit(b, source);
-    this.recordAttackDamage(source, damage, variant, design);
+    this.recordAttackDamage(source, damage, effective, variant, design);
     b.flash = 0.06;
     this.emit('hit', b.x, b.y);
     if (b.hp <= 0) {
@@ -1215,6 +1230,7 @@ export class GameSim {
       const rewardLevel = !this.armoryOpen && !this.bonusOpen && !this.startPickOpen ? this.pendingLevel : 0;
       if (c.kind === 'fusion') {
         if (!this.weapons.fuse(c.id)) return false;
+        this.fusionTimes[c.id] = this.elapsed;
         this.pickOrder.push(c.id);
       } else if (c.kind === 'roanGear') {
         if (this.loadout.character !== 'roan' || rewardLevel !== ROAN_GEAR_LEVELS[c.gear.stage] || !this.roan.equip(c.gear)) return false;
@@ -1380,9 +1396,16 @@ export class GameSim {
     else this.fatalHit = null;
   }
 
+  private captureCheckpoint(): void {
+    const value = { at: this.elapsed, level: this.level, kills: this.kills, hits: this.receivedHits, damageTaken: this.receivedDamage };
+    if (this.checkpoints.at(-1)?.at === value.at) this.checkpoints[this.checkpoints.length - 1] = value;
+    else this.checkpoints.push(value);
+  }
+
   private end(outcome: RunOutcome, cause: RunEndCause): void {
     this.phase = 'ended';
     this.choices = [];
+    this.captureCheckpoint();
     this.result = {
       loadout: this.loadout,
       outcome,
@@ -1407,9 +1430,12 @@ export class GameSim {
       tokenMultiplier: this.relics.tokenMultiplier(outcome === 'victory'),
       fusions: [...this.weapons.fusions],
       damageByAttack: { ...this.damageByAttack },
+      effectiveDamageByAttack: { ...this.effectiveDamageByAttack },
       hitsByAttack: { ...this.hitsByAttack },
       attackDetails: [...this.attackDetails.values()].map((detail) => ({ ...detail })),
       receivedAttacks: [...this.receivedAttacks.values()].map((attack) => ({ ...attack })),
+      checkpoints: [...this.checkpoints],
+      fusionTimes: { ...this.fusionTimes },
       ...(this.loadout.character === 'roan' ? { roan: { design: this.roan.design, awakened: this.roan.awakened } } : {}),
       essences: { ...this.essences },
       combatTime: (this.tick - this.startingTick) / RUN_CONFIG.tickRate,

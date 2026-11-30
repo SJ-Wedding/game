@@ -316,11 +316,45 @@ describe('유물 추가 기획안: 주기 무기·범위', () => {
   it('과충전 배터리: 5번째 발동의 피해 2.5배·범위 +30%', () => {
     const s = quiet(sim(ranger, ['overcharge']));
     for (let i = 0; i < 4; i++) s.relics.onWeaponActivated('mine');
-    expect(s.extra.weaponDamageMultiplier('mine')).toBe(1);
-    s.relics.onWeaponActivated('mine');
-    expect(s.extra.weaponDamageMultiplier('mine')).toBe(2.5);
-    expect(s.extra.areaMultiplier('mine')).toBeCloseTo(1.3);
-    expect(s.extra.weaponDamageMultiplier('chain')).toBe(1);
+    expect(s.relics.onWeaponActivated('mine').power).toEqual({ damage: 2.5, area: 1.3 });
+    expect(s.relics.onWeaponActivated('chain').power).toEqual({ damage: 1, area: 1 });
+  });
+
+  it('과충전 메아리 탄에 피해와 범위를 담아 발사한다', () => {
+    const volley = (charges: number) => {
+      const s = quiet(sim(ranger, ['overcharge'], { presetUpgrades: { echo: 1 } }));
+      for (let i = 0; i < charges; i++) s.relics.onWeaponActivated('chain');
+      enemy(s, 160, 0, 1e5);
+      for (let i = 0; i < 90; i++) {
+        s.step(IDLE_INPUT);
+        const shot = s.playerShots.find(({ source }) => source === 'echo');
+        if (shot) return shot;
+      }
+      throw new Error('Missing echo projectile');
+    };
+    const normal = volley(0);
+    const boosted = volley(4);
+    expect(boosted.damage / normal.damage).toBeCloseTo(2.5);
+    expect(boosted.r / normal.r).toBeCloseTo(1.3);
+  });
+
+  it('과충전 지뢰는 나중에 터져도 피해가 유지되고 평범한 지뢰는 다른 무기의 과충전에 영향받지 않는다', () => {
+    const trigger = (boostMine: boolean, boostChainAtImpact: boolean) => {
+      const s = quiet(sim(ranger, ['overcharge'], { presetUpgrades: { mine: 1 } }));
+      if (boostMine) for (let i = 0; i < 4; i++) s.relics.onWeaponActivated('chain');
+      s.player.fireCd = 10;
+      steps(s, seconds(1.7));
+      const mine = s.weapons.devices.find(({ kind }) => kind === 'mine')!;
+      expect(mine).toBeDefined();
+      if (boostChainAtImpact) for (let i = 0; i < 4; i++) s.relics.onWeaponActivated('chain');
+      const target = enemy(s, mine.x - s.player.x, mine.y - s.player.y, 1e5);
+      s.step(IDLE_INPUT);
+      return target.maxHp - target.hp;
+    };
+    const damage = trigger(false, false);
+    expect(damage).toBeGreaterThan(0);
+    expect(trigger(true, false) / damage).toBeCloseTo(2.5);
+    expect(trigger(false, true)).toBeCloseTo(damage);
   });
 
   it('메아리 각인: 특수 무기로 처치하면 확률로 그 무기가 다시 발동', () => {

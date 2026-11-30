@@ -7,6 +7,7 @@ import type { EnemyKind } from '../config/enemies';
 import type { DropKind } from '../config/drops';
 import type { GradeId } from '../config/grades';
 import type { UpgradeDef, UpgradeId } from '../config/upgrades';
+import type { WeaponPower } from './weaponPower';
 
 /** 한 틱 동안의 플레이어 입력. 이동은 -1..1, 조준은 월드 좌표. */
 export interface InputState {
@@ -129,7 +130,7 @@ export interface Projectile {
   /** 틈새의 거울: 처치로 다시 발동한 잔영 탄. 이 탄의 처치는 다시 발동하지 않는다. */
   echoRepeat?: boolean;
   /** 같은 메아리 발동에서 나온 탄들이 공유하는 틈새의 거울 발동 여부. */
-  echoVolley?: { repeated: boolean };
+  echoVolley?: { repeated: boolean; power: WeaponPower };
   /** 일반 적이 쏜 탄 (결전의 각오) */
   normal?: true;
   /** 투척 도끼: 되돌아올 때의 수명·관통·피해 배율 (되돌아온 뒤 비움) */
@@ -228,6 +229,7 @@ export interface AttackDetail {
   variant: AttackVariant;
   design?: RoanDesign;
   damage: number;
+  effectiveDamage?: number;
   hits: number;
 }
 
@@ -242,6 +244,14 @@ export interface ReceivedAttack {
   hits: number;
   /** 방어 효과와 남은 체력을 반영해 실제로 잃은 체력의 합 */
   damage: number;
+}
+
+export interface RunCheckpoint {
+  at: number;
+  level: number;
+  kills: number;
+  hits: number;
+  damageTaken: number;
 }
 
 export interface RunResult {
@@ -268,9 +278,13 @@ export interface RunResult {
   fusions?: FusionId[];
   /** 적중 시 보정된 피해량의 합. 남은 체력을 초과한 피해도 포함한다. */
   damageByAttack?: Partial<Record<AttackId, number>>;
+  effectiveDamageByAttack?: Partial<Record<AttackId, number>>;
   hitsByAttack?: Partial<Record<AttackId, number>>;
   attackDetails?: AttackDetail[];
   receivedAttacks?: ReceivedAttack[];
+  checkpoints?: RunCheckpoint[];
+  fusionTimes?: Partial<Record<FusionId, number>>;
+  buildVersion?: string;
   roan?: { design: RoanDesign; awakened: boolean };
   essences?: Partial<Record<EssenceId, number>>;
   combatTime?: number;

@@ -40,8 +40,10 @@ export interface SaveData {
   pendingRelicDraft?: RelicId[];
   /** 전판에 얻은 유물. 다음 판 시작 유물 선택지에서 뺀다 */
   previousRelics?: RelicId[];
-  /** 계정(클라우드) 저장 번호. 저장할 때마다 1씩 오르고, 서버와 비교해 더 새로운 쪽을 쓴다 */
+  /** 이 브라우저에서 가장 최근에 만든 저장 번호 */
   cloudRev?: number;
+  /** 이 브라우저의 변경 사항이 바탕으로 삼은 서버 저장 번호 */
+  cloudBaseRev?: number;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version' | 'unavailable';
@@ -148,6 +150,9 @@ export function parseSave(raw: string | null): { data: SaveData; status: LoadSta
   if (split.normal) data.normalRecords = split.normal;
   const cloudRev = Math.floor(num(migrated.cloudRev, 0));
   if (cloudRev > 0) data.cloudRev = cloudRev;
+  if (typeof migrated.cloudBaseRev === 'number' && Number.isInteger(migrated.cloudBaseRev) && migrated.cloudBaseRev >= 0 && migrated.cloudBaseRev <= cloudRev) {
+    data.cloudBaseRev = migrated.cloudBaseRev;
+  }
   return { data, status: 'ok' };
 }
 

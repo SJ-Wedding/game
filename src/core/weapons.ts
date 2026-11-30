@@ -5,7 +5,8 @@ import { ARENA_CONFIG } from '../config/arena';
 import { bossInvulnerable } from './boss';
 import { clamp, compact, dist, distToSegment } from './math';
 import type { GameSim } from './sim';
-import type { AttackVariant, Boss, Enemy } from './types';
+import type { AttackVariant, Boss, Enemy, Projectile } from './types';
+import { NORMAL_POWER, type WeaponPower } from './weaponPower';
 
 interface Point { x: number; y: number }
 interface EchoAim extends Point { angle: number }
@@ -19,6 +20,7 @@ interface Device extends Point {
   angle: number;
   next: number;
   hit: Set<Target>;
+  power?: WeaponPower;
   armAt?: number;
   secondary?: boolean;
   /** 귀환의 고리: 커지기 전 도끼 타격 반경 */
@@ -80,30 +82,31 @@ export class WeaponSystem {
   readonly effects: (WeaponEffect | ResonanceEffect)[] = [];
   readonly blades: Point[] = [];
   readonly tempestFlights: TempestFlight[] = [];
-  private readonly aimingVolleys: { at: number; center: Point; origin: Point; radius: number }[] = [];
+  private readonly aimingVolleys: { at: number; center: Point; origin: Point; radius: number; power: WeaponPower }[] = [];
   private readonly ready = new Map<WeaponId | FusionId, number>();
   private readonly marks = new Map<Target, number>();
   readonly infected = new Map<Enemy, number>();
   private readonly orbitHits = new Map<Target, number>();
-  private readonly contagion: Point[] = [];
+  private readonly infectionPowers = new WeakMap<Enemy, WeaponPower>();
+  private readonly contagion: (Point & { power?: WeaponPower })[] = [];
   private previousShot: (EchoAim & { at: number }) | null = null;
-  private echo: (EchoAim & { at: number }) | null = null;
+  private echo: (EchoAim & { at: number; power: WeaponPower }) | null = null;
   private trail: Point | null = null;
   private dodgeTrail: Point | null = null;
   /** 쌍월 톱니: 회전 칼날 처치 수 */
   private cogKills = 0;
   /** 두 번째 도화선: 지뢰 폭발 뒤 남는 장판 */
-  readonly mineFields: (Point & { r: number; until: number; next: number; damage: number; fusion?: 'bastion' })[] = [];
+  readonly mineFields: (Point & { r: number; until: number; next: number; damage: number; fusion?: 'bastion'; power?: WeaponPower })[] = [];
   /** 용광로의 신발끈: 화상 (대상 → 끝나는 시각, 다음 피해 시각) */
   private readonly burns = new Map<Target, { until: number; next: number; fusionDamage?: number }>();
 
   /** 뇌운 병: 첫 대상 자리에 남은 뇌운 */
-  readonly clouds: (Point & { until: number; next: number; factor: number })[] = [];
+  readonly clouds: (Point & { until: number; next: number; factor: number; power: WeaponPower })[] = [];
   /** 이중 방전 코일: 0.2초 뒤 다시 발동할 연쇄 */
-  private readonly recasts: number[] = [];
+  private readonly recasts: { at: number; power: WeaponPower }[] = [];
   /** 피뢰 표식: 연쇄에 맞은 적 → 표식 종료 시각, 튈 때 피해 계수 */
-  private readonly rodMarks = new Map<Target, { until: number; factor: number }>();
-  private readonly rodBursts: (Point & { factor: number; from: Target })[] = [];
+  private readonly rodMarks = new Map<Target, { until: number; factor: number; power: WeaponPower }>();
+  private readonly rodBursts: (Point & { factor: number; from: Target; power: WeaponPower })[] = [];
 
   constructor(private readonly sim: GameSim) {}
 
@@ -177,8 +180,8 @@ export class WeaponSystem {
       * (1 + upgrades * WEAPON_DAMAGE_PER_RANK + this.gradeBonus(kind));
   }
 
-  private damage(kind: WeaponId, target: Target, factor: number, variant?: AttackVariant): void {
-    const damage = this.weaponDamage(kind, factor) * this.sim.extra.weaponDamageMultiplier(kind);
+  private damage(kind: WeaponId, target: Target, factor: number, variant?: AttackVariant, power = NORMAL_POWER): void {
+    const damage = this.weaponDamage(kind, factor) * power.damage;
     if ('id' in target) this.sim.damageEnemy(target, damage, kind, 0, variant);
     else this.sim.damageBoss(damage, kind, 0, variant);
     const { loadout } = this.sim;
@@ -186,8 +189,8 @@ export class WeaponSystem {
   }
 
   /** 뇌전 피뢰주: 한 대상에게 번개 */
-  strikeChain(from: Point, target: Target, factor: number): void {
-    this.damage('chain', target, factor);
+  strikeChain(from: Point, target: Target, factor: number, power = NORMAL_POWER): void {
+    this.damage('chain', target, factor, undefined, power);
     this.trace('chain', [from, target], 0, 0.26);
   }
 
@@ -262,7 +265,6 @@ export class WeaponSystem {
   }
 
   private hitFusion(id: FusionId, target: Target, damage: number, variant?: AttackVariant): void {
-    damage *= this.sim.extra.weaponDamageMultiplier(id);
     if ('id' in target) this.sim.damageEnemy(target, damage, id, 0, variant);
     else this.sim.damageBoss(damage, id, 0, variant);
   }
@@ -271,7 +273,7 @@ export class WeaponSystem {
     const { player, elapsed, reachBonus, relics } = this.sim;
     compact(this.aimingVolleys, (queued) => {
       if (queued.at > elapsed + 1e-6) return true;
-      this.castVolley(queued.origin, queued.center, queued.radius);
+      this.castVolley(queued.origin, queued.center, queued.radius, queued.power);
       return false;
     });
     for (const id of this.fusions) {
@@ -286,25 +288,24 @@ export class WeaponSystem {
       const range = recipe.range + reachBonus * 0.85;
       const target = this.nearest(player, range);
       if (!target) continue;
-      this.ready.set(id, elapsed + interval * relics.cooldownMultiplier);
-      if (relics.onWeaponActivated(id)) this.ready.set(id, elapsed);
-      radius *= this.sim.extra.areaMultiplier(id);
+      const power = this.activate(id, interval * relics.cooldownMultiplier);
+      radius *= this.sim.extra.areaMultiplier(power);
       if (id === 'tempest') {
-        this.throwTempest(target, range, radius);
+        this.throwTempest(target, range, radius, power);
       } else if (id === 'volley' && relics.has('constellation')) {
-        this.aimingVolleys.push({ at: elapsed + 0.3, origin: { x: player.x, y: player.y }, center: { x: target.x, y: target.y }, radius });
+        this.aimingVolleys.push({ at: elapsed + 0.3, origin: { x: player.x, y: player.y }, center: { x: target.x, y: target.y }, radius, power });
       } else if (id === 'bastion' && relics.has('winterLantern')) {
         const next = this.nearest(player, range, new Set([target]));
-        this.castFusion(id, target, radius, 0.7, 0.7);
-        this.castFusion(id, next ?? { x: target.x + 35, y: target.y }, radius, 0.7, 0.7);
+        this.castFusion(id, target, radius, power, 0.7, 0.7);
+        this.castFusion(id, next ?? { x: target.x + 35, y: target.y }, radius, power, 0.7, 0.7);
       } else {
-        this.castFusion(id, target, radius);
+        this.castFusion(id, target, radius, power);
       }
     }
     compact(this.tempestFlights, (flight) => this.updateTempest(flight, dt));
   }
 
-  private throwTempest(target: Target, range: number, radius: number): void {
+  private throwTempest(target: Target, range: number, radius: number, power: WeaponPower): void {
     const { player, relics } = this.sim;
     const cog = relics.has('cog');
     const baseRadius = radius * (cog ? 1.2 : 1);
@@ -315,7 +316,7 @@ export class WeaponSystem {
       x: player.x, y: player.y, angle: distance ? Math.atan2(dy, dx) : player.aim,
       age: 0, returning: false, returnAge: 0, radius: baseRadius, baseRadius,
       distanceLeft: clamp(distance + 42, 140, range + target.r),
-      damage: this.fusionDamage('tempest'), bladeCount: cog ? 3 : 2, hit: new Set(),
+      damage: this.fusionDamage('tempest') * power.damage, bladeCount: cog ? 3 : 2, hit: new Set(),
     });
   }
 
@@ -348,10 +349,10 @@ export class WeaponSystem {
     return true;
   }
 
-  private castFusion(id: FusionBurst, center: Point, radius: number, power = 1, durationScale = 1): void {
+  private castFusion(id: FusionBurst, center: Point, radius: number, power = NORMAL_POWER, damageScale = 1, durationScale = 1): void {
     const { sim } = this;
     const { player: p, elapsed, relics } = sim;
-    if (id === 'volley') { this.castVolley(p, center, radius); return; }
+    if (id === 'volley') { this.castVolley(p, center, radius, power); return; }
     const { x, y } = center;
     const angle = x === p.x && y === p.y ? p.aim : Math.atan2(y - p.y, x - p.x);
     const points = [{ x, y }];
@@ -360,7 +361,7 @@ export class WeaponSystem {
     const anchor = id === 'eclipse' && relics.has('anchor');
     const nail = id === 'inferno' && relics.has('nail');
     const laces = id === 'inferno' && relics.has('laces');
-    const damage = this.fusionDamage(id) * power * (crown ? 0.75 : 1) * (jar ? 0.8 : 1);
+    const damage = this.fusionDamage(id) * power.damage * damageScale * (crown ? 0.75 : 1) * (jar ? 0.8 : 1);
     const duration = RESONANCE_DURATION[id] * durationScale;
     this.effects.push({ kind: id, variant: 'resonance', angle, points, radius, life: duration, duration });
     const targets = new Set([...this.targets()].filter((target) => dist(x, y, target.x, target.y) <= radius + target.r));
@@ -397,22 +398,23 @@ export class WeaponSystem {
     }
   }
 
-  private castVolley(origin: Point, center: Point, radius: number): void {
+  private castVolley(origin: Point, center: Point, radius: number, power: WeaponPower): void {
     const mirror = this.sim.relics.has('mirror');
     const angle = origin.x === center.x && origin.y === center.y ? this.sim.player.aim : Math.atan2(center.y - origin.y, center.x - origin.x);
-    const damage = this.fusionDamage('volley') * (mirror ? 0.7 : 1);
+    const damage = this.fusionDamage('volley') * power.damage * (mirror ? 0.7 : 1);
     const range = WEAPON_FUSIONS.volley.range + this.sim.reachBonus * 0.85;
+    const beamWidth = 26 * power.area;
     const hits = new Set<Target>();
-    this.volleyRay(origin, angle, range, center, radius, damage, hits);
+    this.volleyRay(origin, angle, range, center, radius, beamWidth, damage, hits);
     if (mirror) {
       const opposite = angle + Math.PI;
       const anchor = { x: origin.x + Math.cos(opposite) * radius, y: origin.y + Math.sin(opposite) * radius };
-      this.volleyRay(origin, opposite, range, anchor, radius, damage, hits);
+      this.volleyRay(origin, opposite, range, anchor, radius, beamWidth, damage, hits);
       const killed = [...hits].find((target) => 'id' in target && target.dead);
       if (killed) {
         const echoHits = new Set<Target>();
-        this.volleyRay(killed, angle, range, killed, radius, damage, echoHits);
-        this.volleyRay(killed, opposite, range, killed, radius, damage, echoHits);
+        this.volleyRay(killed, angle, range, killed, radius, beamWidth, damage, echoHits);
+        this.volleyRay(killed, opposite, range, killed, radius, beamWidth, damage, echoHits);
       }
     }
     if (hits.size >= 3 && this.sim.relics.has('constellation')) {
@@ -423,18 +425,18 @@ export class WeaponSystem {
         if (along > distance) { last = target; distance = along; }
       }
       const branchHits = new Set<Target>(hits);
-      for (const spread of [-0.48, 0.48]) this.volleyRay(last, angle + spread, Math.min(range * 0.45, 330), last, radius * 0.42, damage * 0.5, branchHits);
+      for (const spread of [-0.48, 0.48]) this.volleyRay(last, angle + spread, Math.min(range * 0.45, 330), last, radius * 0.42, beamWidth, damage * 0.5, branchHits);
     }
   }
 
-  private volleyRay(origin: Point, angle: number, range: number, center: Point, radius: number, damage: number, hit: Set<Target>): void {
+  private volleyRay(origin: Point, angle: number, range: number, center: Point, radius: number, width: number, damage: number, hit: Set<Target>): void {
     const end = { x: origin.x + Math.cos(angle) * range, y: origin.y + Math.sin(angle) * range };
     const duration = RESONANCE_DURATION.volley;
     this.effects.push({ kind: 'volley', variant: 'resonance', angle, points: [{ x: center.x, y: center.y }, { x: origin.x, y: origin.y }, end], radius, life: duration, duration });
     for (const target of this.targets()) {
       if (hit.has(target)) continue;
       if (dist(target.x, target.y, center.x, center.y) > radius + target.r
-        && distToSegment(target.x, target.y, origin.x, origin.y, end.x, end.y) > 26 + target.r) continue;
+        && distToSegment(target.x, target.y, origin.x, origin.y, end.x, end.y) > width + target.r) continue;
       hit.add(target);
       this.hitFusion('volley', target, damage);
     }
@@ -446,30 +448,33 @@ export class WeaponSystem {
     return effect;
   }
 
-  private area(kind: WeaponId, point: Point, size: number, factor: number, variant?: AttackVariant): void {
-    const radius = size * this.sim.extra.areaMultiplier(kind);
+  private area(kind: WeaponId, point: Point, size: number, factor: number, variant?: AttackVariant, power = NORMAL_POWER): void {
+    const radius = size * this.sim.extra.areaMultiplier(power);
     const points = [point];
     for (const target of this.targets()) {
       if (dist(point.x, point.y, target.x, target.y) >= radius + target.r) continue;
       if (kind === 'mark' && target !== point && points.length < 7) points.push(target);
-      this.damage(kind, target, factor, variant);
+      this.damage(kind, target, factor, variant, power);
     }
     const duration = kind === 'mine' ? 0.58 : kind === 'gravity' ? 0.62 : kind === 'mark' ? 0.38 : 0.24;
     this.trace(kind, points, radius, duration);
   }
 
-  private device(kind: WeaponId, origin: Point, duration: number, r: number, angle = 0): Device {
-    const device: Device = { kind, x: origin.x, y: origin.y, duration, r, angle, age: 0, next: 0, hit: new Set() };
+  private device(kind: WeaponId, origin: Point, duration: number, r: number, angle = 0, power = NORMAL_POWER): Device {
+    const device: Device = { kind, x: origin.x, y: origin.y, duration, r, angle, age: 0, next: 0, hit: new Set(), power };
     this.devices.push(device);
     return device;
   }
 
-  private available(kind: WeaponId, interval: number): boolean {
-    if (!this.enabled(kind) || this.sim.elapsed < (this.ready.get(kind) ?? 0)) return false;
-    this.ready.set(kind, this.sim.elapsed + interval * this.sim.relics.cooldownMultiplier);
-    // 불안정한 마력 코어: 25% 확률로 재사용 대기시간 즉시 초기화
-    if (this.sim.relics.onWeaponActivated(kind)) this.ready.set(kind, this.sim.elapsed);
-    return true;
+  private activate(kind: WeaponId | FusionId, cooldown: number): WeaponPower {
+    const { power, resetCooldown } = this.sim.relics.onWeaponActivated(kind);
+    this.ready.set(kind, this.sim.elapsed + (resetCooldown ? 0 : cooldown));
+    return power;
+  }
+
+  private tryActivate(kind: WeaponId, interval: number): WeaponPower | null {
+    if (!this.enabled(kind) || this.sim.elapsed < (this.ready.get(kind) ?? 0)) return null;
+    return this.activate(kind, interval * this.sim.relics.cooldownMultiplier);
   }
 
   /** 시간 왜곡의 모래시계: 모든 특수 무기의 남은 재사용 대기시간 감소 */
@@ -506,11 +511,11 @@ export class WeaponSystem {
   }
 
   onEnemyKilled(enemy: Enemy): void {
-    if (this.infected.delete(enemy)) this.contagion.push({ x: enemy.x, y: enemy.y });
+    if (this.infected.delete(enemy)) this.contagion.push({ x: enemy.x, y: enemy.y, power: this.infectionPowers.get(enemy) });
     const rod = this.rodMarks.get(enemy);
     if (rod) {
       this.rodMarks.delete(enemy);
-      if (rod.until > this.sim.elapsed) this.rodBursts.push({ x: enemy.x, y: enemy.y, factor: rod.factor, from: enemy });
+      if (rod.until > this.sim.elapsed) this.rodBursts.push({ x: enemy.x, y: enemy.y, factor: rod.factor, from: enemy, power: rod.power });
     }
     this.marks.delete(enemy);
     this.orbitHits.delete(enemy);
@@ -526,10 +531,12 @@ export class WeaponSystem {
       if (now >= (this.ready.get('chain') ?? 0)) this.chain();
       this.updateChainRelics(now);
     }
-    if (this.available('mine', this.rankEffect('mine'))) this.device('mine', p, Infinity, 96);
+    const mine = this.tryActivate('mine', this.rankEffect('mine'));
+    if (mine) this.device('mine', p, Infinity, 96, 0, mine);
     const turretInstall = this.rankEffect('turret') * (1 + sim.characterShopBonus('lumenCycle'))
       * (sim.loadout.character === 'lumen' && sim.relics.has('winterLantern') ? 0.7 : 1);
-    if (this.available('turret', turretInstall)) this.deployTurrets();
+    const turret = this.tryActivate('turret', turretInstall);
+    if (turret) this.deployTurrets(turret);
     if (this.enabled('flame') && (!this.trail || dist(p.x, p.y, this.trail.x, this.trail.y) >= 28)) {
       this.trail = { x: p.x, y: p.y };
       this.device('flame', p, 2, this.rankEffect('flame'));
@@ -550,11 +557,17 @@ export class WeaponSystem {
     }
 
     if ((this.enabled('axe') || this.enabled('spear') || this.enabled('gravity')) && (sim.target || sim.findTarget(540 + sim.reachBonus))) {
-      if (this.available('axe', 2.0 * (sim.relics.has('returnRing') ? 1.2 : 1))) this.device('axe', p, 2.2, this.rankEffect('axe'), p.aim).baseR = this.rankEffect('axe');
+      const axe = this.tryActivate('axe', 2.0 * (sim.relics.has('returnRing') ? 1.2 : 1));
+      if (axe) {
+        const radius = this.rankEffect('axe') * axe.area;
+        this.device('axe', p, 2.2, radius, p.aim, axe).baseR = radius;
+      }
       // 별자리 창끝: 조준 시간 +0.3초
-      if (this.available('spear', 2.6)) this.device('spear', p, 0.38 + (sim.relics.has('constellation') ? 0.3 : 0), this.rankEffect('spear') + sim.reachBonus, p.aim);
+      const spear = this.tryActivate('spear', 2.6);
+      if (spear) this.device('spear', p, 0.38 + (sim.relics.has('constellation') ? 0.3 : 0), (this.rankEffect('spear') + sim.reachBonus) * spear.area, p.aim, spear);
       // 별의 닻: 중력 구체 크기 +50%
-      if (this.available('gravity', 4.2)) this.device('gravity', p, 1.9, (this.rankEffect('gravity') + sim.reachBonus * 0.16) * (sim.relics.has('anchor') ? 1.5 : 1), p.aim);
+      const gravity = this.tryActivate('gravity', 4.2);
+      if (gravity) this.device('gravity', p, 1.9, (this.rankEffect('gravity') + sim.reachBonus * 0.16) * (sim.relics.has('anchor') ? 1.5 : 1), p.aim, gravity);
     }
     this.updateEcho(now);
     if (this.enabled('orbit')) this.orbit();
@@ -573,7 +586,7 @@ export class WeaponSystem {
 
   private updateEcho(now: number): void {
     if (this.echo && this.echo.at <= now) {
-      this.fireEcho(this.echo, false);
+      this.fireEcho(this.echo, false, this.echo.power);
       this.echo = null;
     }
     const shot = this.previousShot;
@@ -582,9 +595,10 @@ export class WeaponSystem {
     // 기본탄 발사 사이에도 메아리 전용 주기로 조준을 시작할 수 있다.
     const growth = this.echoStats;
     const interval = this.rankEffect('echo') * (1 - growth.intervalReduction);
-    if (!this.available('echo', interval)) return;
+    const power = this.tryActivate('echo', interval);
+    if (!power) return;
     const windup = Math.min(ECHO_DELAY, interval * relics.cooldownMultiplier * 0.8);
-    this.echo = { ...shot, at: now + windup };
+    this.echo = { ...shot, at: now + windup, power };
     for (const clone of this.echoFormation(shot, growth.clones)) {
       this.trace('echo', [clone, {
         x: clone.x + Math.cos(clone.angle) * 45, y: clone.y + Math.sin(clone.angle) * 45,
@@ -608,12 +622,12 @@ export class WeaponSystem {
     });
   }
 
-  private fireEcho(origin: EchoAim, repeat: boolean): void {
+  private fireEcho(origin: EchoAim, repeat: boolean, power: WeaponPower): void {
     const sim = this.sim;
     const { shots, clones, damageBonus } = this.echoStats;
     const mirror = sim.relics.has('mirror');
-    const volley = mirror && !repeat ? { repeated: false } : undefined;
-    const damage = this.weaponDamage('echo', 1.15 * (mirror ? 0.7 : 1) * (1 + damageBonus));
+    const volley = mirror && !repeat ? { repeated: false, power } : undefined;
+    const damage = this.weaponDamage('echo', 1.15 * (mirror ? 0.7 : 1) * (1 + damageBonus)) * power.damage;
     for (const [index, clone] of this.echoFormation(origin, clones).entries()) {
       const cloneDamage = damage * echoCloneDamage(index);
       const directions = mirror ? [clone.angle, clone.angle + Math.PI] : [clone.angle];
@@ -625,7 +639,7 @@ export class WeaponSystem {
           const dy = Math.sin(angle);
           points.push({ x: clone.x + dx * 45, y: clone.y + dy * 45 });
           sim.playerShots.push({
-            x: clone.x, y: clone.y, vx: dx * 620, vy: dy * 620, r: 5,
+            x: clone.x, y: clone.y, vx: dx * 620, vy: dy * 620, r: 5 * power.area,
             damage: cloneDamage,
             life: 0.9 + sim.reachBonus / 620, source: 'echo',
             ...(repeat ? { echoRepeat: true } : {}),
@@ -638,10 +652,10 @@ export class WeaponSystem {
   }
 
   /** 틈새의 거울: 같은 발동에서 나온 탄은 첫 처치에서만 한 번 더 발동한다. */
-  onEchoKill(at: Point, angle: number, volley?: { repeated: boolean }): void {
+  onEchoKill(at: Point, angle: number, volley?: Projectile['echoVolley']): void {
     if (!this.sim.relics.has('mirror') || !this.enabled('echo') || volley?.repeated) return;
     if (volley) volley.repeated = true;
-    this.fireEcho({ x: at.x, y: at.y, angle }, true);
+    this.fireEcho({ x: at.x, y: at.y, angle }, true, volley?.power ?? NORMAL_POWER);
   }
 
   private updateMineFields(now: number): void {
@@ -651,7 +665,7 @@ export class WeaponSystem {
       for (const target of this.targets()) {
         if (dist(f.x, f.y, target.x, target.y) >= f.r + target.r) continue;
         if (f.fusion) this.hitFusion(f.fusion, target, f.damage, 'frostField');
-        else this.damage('mine', target, f.damage, 'frostField');
+        else this.damage('mine', target, f.damage, 'frostField', f.power);
       }
     }
     compact(this.mineFields, (f) => now <= f.until);
@@ -671,7 +685,7 @@ export class WeaponSystem {
     }
   }
 
-  private chain(scale = 1, recast = false): void {
+  private chain(scale = 1, recast = false, power = NORMAL_POWER): void {
     const { player, relics, reachBonus } = this.sim;
     const specialist = this.specialistOf('chain');
     // 마력 과부하: 25% 확률로 피해 2배, 탐색·연쇄 거리 +30%
@@ -690,16 +704,15 @@ export class WeaponSystem {
       const speed = chainDelay(this.sim.mastery('chainSpeed'));
       const interval = (specialist ? LUMEN_CHAIN.interval * speed : 2.15) * (1 + this.sim.characterShopBonus('lumenCycle'))
         * (relics.has('chainCloud') ? 1.1 : 1) * (rebound ? 1.1 : 1);
-      this.ready.set('chain', now + Math.max(0.12, interval * relics.cooldownMultiplier));
-      if (relics.onWeaponActivated('chain')) this.ready.set('chain', now);
+      power = this.activate('chain', Math.max(0.12, interval * relics.cooldownMultiplier));
       // 이중 방전 코일: 25% 확률로 0.2초 뒤 피해 60%로 한 번 더
-      if (relics.has('chainDouble') && this.sim.rngRelicFx.next() < 0.25) this.recasts.push(now + 0.2);
+      if (relics.has('chainDouble') && this.sim.rngRelicFx.next() < 0.25) this.recasts.push({ at: now + 0.2, power });
     }
     const visits = new Map<Target, number>();
     const points: Point[] = [player];
     const reboundCounts = [0];
     const maxLinks = this.rankEffect('chain') + (crown ? 2 : 0) + this.sim.mastery('chainLinks');
-    const range = (specialist ? this.lumenChainRange : 125) * (reach ? 1.3 : 1);
+    const range = (specialist ? this.lumenChainRange : 125) * (reach ? 1.3 : 1) * power.area;
     const repeatBonus = 1 + this.sim.characterShopBonus('lumenChainRepeat');
     const repeatTable = rebound ? [0.45, 0.40, 0.35] : LUMEN_CHAIN.repeatDamage;
     let firstFactor = 0;
@@ -708,9 +721,9 @@ export class WeaponSystem {
       visits.set(enemy, repeats + 1);
       const repeatDamage = repeats > 0 ? repeatTable[Math.min(repeats, repeatTable.length) - 1] * repeatBonus : 1;
       // 피뢰 표식: 4초 안에 쓰러지면 주변 적 2마리에게 첫 타격의 50%
-      if (rod) this.rodMarks.set(enemy, { until: now + 4, factor: firstFactor * 0.5 });
-      this.damage('chain', enemy, factor * repeatDamage * (crown ? 0.75 : 1), recast ? 'doubleDischarge' : repeats > 0 ? 'rebound' : variant);
-      if (crown) this.area('chain', at, 54, 0.75 * repeatDamage * scale, 'crownBlast');
+      if (rod) this.rodMarks.set(enemy, { until: now + 4, factor: firstFactor * 0.5, power });
+      this.damage('chain', enemy, factor * repeatDamage * (crown ? 0.75 : 1), recast ? 'doubleDischarge' : repeats > 0 ? 'rebound' : variant, power);
+      if (crown) this.area('chain', at, 54, 0.75 * repeatDamage * scale, 'crownBlast', power);
       return repeats;
     };
     let firstBranch: { target: Target; point: Point } | undefined;
@@ -725,7 +738,7 @@ export class WeaponSystem {
       if (link === 0) {
         firstFactor = factor;
         // 뇌운 병: 첫 대상 자리에 3초간 뇌운, 1초마다 첫 타격의 40%
-        if (relics.has('chainCloud')) this.clouds.push({ ...at, until: now + 3 + 1e-6, next: now + 1, factor: factor * 0.4 });
+        if (relics.has('chainCloud')) this.clouds.push({ ...at, until: now + 3 + 1e-6, next: now + 1, factor: factor * 0.4, power });
       }
       reboundCounts.push(hit(target, at, factor, link === 0 ? 'openingBolt' : 'chainJump'));
       links++;
@@ -735,9 +748,9 @@ export class WeaponSystem {
     }
     this.trace('chain', points, 0, specialist ? 0.38 : 0.32).reboundCounts = reboundCounts;
     // 과부하 축전지: 6회 이상 이어지면 마지막 대상 자리에서 폭발
-    if (links >= 6 && relics.has('chainOverload')) this.sim.extra.withExplosion(() => this.area('chain', last, 120, firstFactor * 1.2, 'overload'));
+    if (links >= 6 && relics.has('chainOverload')) this.sim.extra.withExplosion(() => this.area('chain', last, 120, firstFactor * 1.2, 'overload', power));
     // 뇌전 피뢰주: 마지막 대상 자리에 4초간 피뢰주
-    if (links >= 6 && specialist && relics.has('thunderRod')) this.sim.extra.addRod(last, firstFactor * 0.3);
+    if (links >= 6 && specialist && relics.has('thunderRod')) this.sim.extra.addRod(last, firstFactor * 0.3, power);
     if (!firstBranch || !branches) return;
     const branched = new Set<Target>();
     const forkFactor = relics.has('chainConductor') ? 0.65 : 0.5;
@@ -758,14 +771,14 @@ export class WeaponSystem {
 
   /** 뇌운 병·이중 방전 코일·피뢰 표식 */
   private updateChainRelics(now: number): void {
-    while (this.recasts.length && now + 1e-6 >= this.recasts[0]) {
-      this.recasts.shift();
-      this.chain(0.6, true);
+    while (this.recasts.length && now + 1e-6 >= this.recasts[0].at) {
+      const { power } = this.recasts.shift()!;
+      this.chain(0.6, true, power);
     }
     for (const cloud of this.clouds) {
       if (now + 1e-6 < cloud.next || cloud.next > cloud.until) continue;
       cloud.next += 1;
-      this.area('chain', cloud, 100, cloud.factor, 'stormCloud');
+      this.area('chain', cloud, 100, cloud.factor, 'stormCloud', cloud.power);
     }
     compact(this.clouds, (cloud) => cloud.next <= cloud.until);
     const bursts = this.rodBursts.splice(0);
@@ -773,11 +786,11 @@ export class WeaponSystem {
     for (const burst of bursts) {
       const skip = new Set<Target>([burst.from]);
       for (let i = 0; i < 2; i++) {
-        const next = this.nearest(burst, range, skip);
+        const next = this.nearest(burst, range * burst.power.area, skip);
         if (!next) break;
         skip.add(next);
         this.trace('chain', [burst, next], 0, 0.3);
-        this.damage('chain', next, burst.factor, 'rodBurst');
+        this.damage('chain', next, burst.factor, 'rodBurst', burst.power);
       }
     }
     if (this.rodMarks.size > 64) for (const [target, mark] of this.rodMarks) if (mark.until <= now || target.dead) this.rodMarks.delete(target);
@@ -806,17 +819,17 @@ export class WeaponSystem {
     return nearestFresh ?? nearestRepeat;
   }
 
-  private deployTurrets(): void {
+  private deployTurrets(power = NORMAL_POWER): void {
     const { player, relics, reachBonus } = this.sim;
     const winter = relics.has('winterLantern');
     const duration = 6 * (winter ? 0.7 : 1) * (relics.has('turretMobile') ? 0.85 : 1);
     const count = 1 + Number(winter) + this.sim.mastery('turretMount');
     const range = (340 + reachBonus * 0.55) * (relics.has('lumenSight') ? 1.25 : 1) * (relics.has('turretScope') ? 1.3 : 1)
-      * (1 + this.sim.characterShopBonus('lumenTurretRange'));
+      * (1 + this.sim.characterShopBonus('lumenTurretRange')) * power.area;
     if (!this.specialistOf('turret')) {
       if (winter) {
-        for (const side of [-1, 1]) this.device('turret', { x: player.x + side * 34, y: player.y }, duration, range);
-      } else this.device('turret', player, duration, range);
+        for (const side of [-1, 1]) this.device('turret', { x: player.x + side * 34, y: player.y }, duration, range, 0, power);
+      } else this.device('turret', player, duration, range, 0, power);
       return;
     }
     // 이전 포탑은 지속시간이 끝날 때까지 남는다. 설치 주기가 지속시간보다 짧으면 겹쳐 쌓이며 상한은 없다.
@@ -826,15 +839,15 @@ export class WeaponSystem {
       const pad = ARENA_CONFIG.wallPadding + 10;
       const x = clamp(player.x + Math.cos(angle) * spacing, pad, ARENA_CONFIG.width - pad);
       const y = clamp(player.y + Math.sin(angle) * spacing, pad, ARENA_CONFIG.height - pad);
-      this.device('turret', { x, y }, duration, range).offset = { x: x - player.x, y: y - player.y };
+      this.device('turret', { x, y }, duration, range, 0, power).offset = { x: x - player.x, y: y - player.y };
     }
   }
 
   /** 자폭 냉각기: 포탑이 사라질 때 반경 120px 서리 폭발(포탑 1발의 300%) */
   private turretExpired(turret: Device): void {
     if (!this.sim.relics.has('turretBlast') || this.sim.loadout.character !== 'lumen') return;
-    this.sim.extra.withExplosion(() => this.area('turret', turret, 120, this.turretFactor * 3, 'turretSelfDestruct'));
-    this.trace('turret', [turret], 120, 0.4, 'frostBurst');
+    this.sim.extra.withExplosion(() => this.area('turret', turret, 120, this.turretFactor * 3, 'turretSelfDestruct', turret.power));
+    this.trace('turret', [turret], 120 * this.sim.extra.areaMultiplier(turret.power), 0.4, 'frostBurst');
   }
 
   /** 이동식 포대: 초당 60px로 플레이어를 따라간다 */
@@ -873,7 +886,7 @@ export class WeaponSystem {
         t.slowUntil = Math.max(t.slowUntil, elapsed + slowDuration);
       }
       const far = scope && dist(turret.x, turret.y, t.x, t.y) > 250 ? 1.2 : 1;
-      this.damage('turret', t, factor * scale * far, variant);
+      this.damage('turret', t, factor * scale * far, variant, turret.power);
     };
     const targets = [target];
     turret.shots = (turret.shots ?? 0) + 1;
@@ -911,7 +924,7 @@ export class WeaponSystem {
     }
     const frost = this.sim.mastery('turretFrost');
     if (!frost) return;
-    const radius = frostRadius(frost);
+    const radius = frostRadius(frost) * (turret.power ?? NORMAL_POWER).area;
     const splash = new Set<Target>(targets);
     for (const impact of targets) {
       this.trace('turret', [impact], radius, 0.4, 'frostBurst');
@@ -919,7 +932,7 @@ export class WeaponSystem {
         if (splash.has(t) || dist(impact.x, impact.y, t.x, t.y) > radius + t.r) continue;
         splash.add(t);
         if ('id' in t) t.slowUntil = Math.max(t.slowUntil, elapsed + 0.8 * frost + bonusSlow);
-        this.damage('turret', t, factor * 0.35 * frost, 'turretFrost');
+        this.damage('turret', t, factor * 0.35 * frost, 'turretFrost', turret.power);
       }
     }
   }
@@ -948,7 +961,7 @@ export class WeaponSystem {
 
   private spread(now: number): void {
     for (const [enemy, end] of this.infected) if (end <= now) this.infected.delete(enemy);
-    if (this.available('infection', 2.1)) {
+    if (now >= (this.ready.get('infection') ?? 0)) {
       const p = this.sim.player;
       let range = 340;
       let target: Enemy | null = null;
@@ -960,19 +973,22 @@ export class WeaponSystem {
         target = enemy;
       }
       if (target) {
+        const power = this.activate('infection', 2.1 * this.sim.relics.cooldownMultiplier);
         this.infected.set(target, now + 5);
+        this.infectionPowers.set(target, power);
         this.trace('infection', [target], target.r, 0.46);
-        this.damage('infection', target, this.infectionFactor, 'infectionSeed');
+        this.damage('infection', target, this.infectionFactor, 'infectionSeed', power);
       }
     }
     const origins = this.contagion.splice(0);
     const jar = this.sim.relics.has('plagueJar');
     for (const origin of origins) {
-      const radius = this.rankEffect('infection');
+      const radius = this.rankEffect('infection') * (origin.power?.area ?? 1);
       const infect = (enemy: Enemy) => {
         this.infected.set(enemy, now + 5);
+        this.infectionPowers.set(enemy, origin.power ?? NORMAL_POWER);
         this.trace('infection', [origin, enemy], enemy.r, 0.62);
-        this.damage('infection', enemy, 1.1 * this.infectionFactor, 'infectionSpread');
+        this.damage('infection', enemy, 1.1 * this.infectionFactor, 'infectionSpread', origin.power);
       };
       for (const enemy of this.sim.enemies) {
         if (enemy.dead || this.infected.has(enemy) || dist(enemy.x, enemy.y, origin.x, origin.y) > radius + enemy.r) continue;
@@ -1005,14 +1021,15 @@ export class WeaponSystem {
     switch (d.kind) {
       case 'mine':
         if (!finished && d.age >= (d.armAt ?? 0.4) && this.nearest(d, d.secondary ? 20 : 26)) {
-          this.area(d.kind, d, d.r, 2.85 * (d.secondary ? 0.4 : 1));
+          this.area(d.kind, d, d.r, 2.85 * (d.secondary ? 0.4 : 1), undefined, d.power);
           d.age = d.duration;
           if (!d.secondary && this.sim.relics.has('fuse') && this.sim.stacks.mine) {
             // 두 번째 도화선: 폭발 범위만큼의 장판이 2초간 남아 0.5초마다 폭발 피해의 5%(초당 10%)를 준다
             const now = this.sim.elapsed;
             // 0.5·1.0·1.5·2.0초에 4번 (부동소수 오차로 마지막 틱이 빠지지 않게 약간 여유)
-            this.mineFields.push({ x: d.x, y: d.y, r: d.r, until: now + 2.05, next: now + 0.5, damage: 2.85 * 0.05 });
-            this.trace('mine', [d], d.r, 2);
+            const radius = d.r * this.sim.extra.areaMultiplier(d.power);
+            this.mineFields.push({ x: d.x, y: d.y, r: radius, until: now + 2.05, next: now + 0.5, damage: 2.85 * 0.05, power: d.power });
+            this.trace('mine', [d], radius, 2);
           }
         }
         break;
@@ -1039,11 +1056,11 @@ export class WeaponSystem {
         break;
       case 'spear':
         if (finished) {
-          this.sweep(d, 12, d.secondary ? 2.6 * 0.5 : 2.6);
+          this.sweep(d, 12 * (d.power?.area ?? 1), d.secondary ? 2.6 * 0.5 : 2.6);
           // 별자리 창끝: 적 3마리 이상을 꿰뚫으면 끝 지점에서 좌우로 창 2개
           if (!d.secondary && d.hit.size >= 3 && this.sim.relics.has('constellation')) {
             const end = { x: d.x + Math.cos(d.angle) * d.r, y: d.y + Math.sin(d.angle) * d.r };
-            for (const side of [-1, 1]) this.device('spear', end, 0.12, d.r * 0.6, d.angle + side * Math.PI / 2).secondary = true;
+            for (const side of [-1, 1]) this.device('spear', end, 0.12, d.r * 0.6, d.angle + side * Math.PI / 2, d.power).secondary = true;
           }
         }
         break;
@@ -1065,7 +1082,7 @@ export class WeaponSystem {
         for (const target of this.targets()) {
           if (d.hit.has(target) || dist(d.x, d.y, target.x, target.y) >= d.r + target.r) continue;
           d.hit.add(target);
-          this.damage(d.kind, target, 1.35, returning ? 'returning' : 'outbound');
+          this.damage(d.kind, target, 1.35, returning ? 'returning' : 'outbound', d.power);
         }
         break;
       }
@@ -1074,14 +1091,14 @@ export class WeaponSystem {
         if (!anchor) this.move(d, dt * 110);
         for (const e of this.sim.enemies) {
           const distance = dist(e.x, e.y, d.x, d.y);
-          if (e.dead || e.kind === 'elite' || e.state === 'dash' || distance >= d.r || distance < 1) continue;
+          if (e.dead || e.kind === 'elite' || e.state === 'dash' || distance >= d.r * (d.power?.area ?? 1) || distance < 1) continue;
           // 별의 닻: 끌어오는 힘 +50%
           const ratio = Math.min(dt * 105 * (anchor ? 1.5 : 1) / distance, 1);
           const pad = ARENA_CONFIG.wallPadding + e.r;
           e.x = clamp(e.x + (d.x - e.x) * ratio, pad, ARENA_CONFIG.width - pad);
           e.y = clamp(e.y + (d.y - e.y) * ratio, pad, ARENA_CONFIG.height - pad);
         }
-        if (finished) this.area(d.kind, d, d.r, 2.5);
+        if (finished) this.area(d.kind, d, d.r, 2.5, undefined, d.power);
         break;
       }
     }
@@ -1121,7 +1138,7 @@ export class WeaponSystem {
       const nail = d.kind === 'barrier' && this.sim.relics.has('nail');
       const canRoot = 'id' in target && target.state !== 'dash';
       if (nail && canRoot) target.rootedUntil = this.sim.elapsed + 0.8;
-      this.damage(d.kind, target, factor * (nail && !canRoot ? 1.4 : 1));
+      this.damage(d.kind, target, factor * (nail && !canRoot ? 1.4 : 1), undefined, d.power);
     }
   }
 }

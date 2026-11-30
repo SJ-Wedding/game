@@ -9,7 +9,8 @@ import { GameSim } from '../core/sim';
 import type { InputState, RunResult, SimEvent } from '../core/types';
 import type { DevOptions } from '../dev/devOptions';
 import { simOptionsFor } from '../dev/devOptions';
-import { cloudRecords, defaultSave, mergeCloud, recordsFor, purchaseMeta, recordRun, writeSave, type CloudRow, type NewRecord, type SaveData, type StorageLike } from '../storage/save';
+import { defaultSave, mergeCloud, recordsFor, purchaseMeta, recordRun, writeSave, type CloudRow, type NewRecord, type SaveData, type StorageLike } from '../storage/save';
+import { sameCloudSave, type PushResult } from '../storage/cloud';
 import type { TokenReward } from '../core/meta';
 import { statLayers } from '../core/stats';
 import type { Hud } from '../ui/hud';
@@ -45,7 +46,7 @@ export interface AppDeps {
 /** 계정 저장 연결 (storage/cloud.ts 의 CloudSave) */
 export interface CloudLink {
   pull(): Promise<CloudRow | null>;
-  push(data: SaveData): Promise<void>;
+  push(data: SaveData): Promise<PushResult>;
   register(username: string, password: string, data: SaveData): Promise<{ ok: true } | { ok: false; error: string }>;
   login(username: string, password: string): Promise<({ ok: true } | { ok: false; error: string }) & { row?: CloudRow }>;
   logout(): Promise<boolean>;
@@ -80,6 +81,10 @@ export class App {
   private readonly cloud: CloudLink | null;
   /** 로그인한 아이디 (게스트면 null) */
   account: string | null = null;
+  private cloudNotice = '';
+  private accountGeneration = 0;
+  private initialSync = false;
+  private accountBusy = false;
   /** 회원가입·로그인 창에 입력하던 아이디 (오류 뒤 다시 그릴 때 유지) */
   private accountDraft = '';
   private readonly sfx: Sfx;
@@ -138,7 +143,7 @@ export class App {
         ...(this.dev.difficulty ? {} : { onDifficulty: (d: DifficultyId) => this.setDifficulty(d) }),
       },
       this.dev.enabled ? this.devPanelState() : null,
-      this.cloud ? { username: this.account } : undefined,
+      this.cloud ? { username: this.account, notice: this.cloudNotice } : undefined,
       this.difficulty,
     );
   }
@@ -158,11 +163,12 @@ export class App {
 
   showAccount(message?: string, busy = false): void {
     this.screen = 'account';
-    this.screens.showAccount({ username: this.account, message, busy, draft: this.accountDraft }, {
+    this.accountBusy = busy;
+    this.screens.showAccount({ username: this.account, message: message ?? this.cloudNotice, busy, draft: this.accountDraft }, {
       onRegister: (u, p) => void this.registerAccount(u, p),
       onLogin: (u, p) => void this.loginAccount(u, p),
       onLogout: () => void this.logoutAccount(),
-      onClose: () => this.showTitle(),
+      onClose: () => { if (!this.accountBusy) this.showTitle(); },
     });
   }
 
@@ -176,11 +182,15 @@ export class App {
     this.accountDraft = username;
     if (!/^[a-z0-9_]{3,16}$/.test(username)) return this.showAccount(ACCOUNT_ERRORS.invalid_username);
     if (password.length < 6) return this.showAccount(ACCOUNT_ERRORS.weak_password);
+    this.accountGeneration++;
     this.showAccount('가입하는 중…', true);
     const r = await this.cloud.register(username, password, this.save);
     if (this.screen !== 'account') return;
     if (!r.ok) return this.showAccount(this.accountError(r.error));
     this.account = username;
+    this.cloudNotice = '';
+    this.save = { ...this.save, cloudBaseRev: this.save.cloudRev ?? 0 };
+    writeSave(this.storage, this.save);
     this.showAccount('가입했습니다. 다른 브라우저에서도 이 아이디로 로그인하세요.');
   }
 
@@ -189,12 +199,14 @@ export class App {
     if (!this.cloud) return;
     this.accountDraft = username;
     if (!username || !password) return this.showAccount('아이디와 비밀번호를 입력하세요.');
+    this.accountGeneration++;
     this.showAccount('로그인하는 중…', true);
     const r = await this.cloud.login(username, password);
     if (this.screen !== 'account') return;
     if (!r.ok || !r.row) return this.showAccount(this.accountError(r.ok ? 'unknown' : r.error));
     this.account = r.row.account ?? username;
-    this.save = mergeCloud(this.save, r.row, true);
+    this.cloudNotice = '';
+    this.save = { ...mergeCloud(this.save, r.row, true), cloudBaseRev: Number(r.row.rev) || 0 };
     writeSave(this.storage, this.save);
     this.showTitle();
   }
@@ -202,10 +214,12 @@ export class App {
   /** 로그아웃: 계정 연결을 끊고 이 브라우저는 새 게스트로 시작한다 (계정 데이터는 서버에 그대로) */
   async logoutAccount(): Promise<void> {
     if (!this.cloud) return;
+    this.accountGeneration++;
     this.showAccount('로그아웃하는 중…', true);
     const ok = await this.cloud.logout();
     if (!ok) return this.showAccount(ACCOUNT_ERRORS.offline);
     this.account = null;
+    this.cloudNotice = '';
     this.save = { ...defaultSave(), settings: this.save.settings };
     writeSave(this.storage, this.save);
     this.showTitle();
@@ -416,28 +430,69 @@ export class App {
   private persistAccount(): void {
     if (this.cloud) this.save = { ...this.save, cloudRev: (this.save.cloudRev ?? 0) + 1 };
     writeSave(this.storage, this.save);
-    void this.cloud?.push(this.save);
+    if (!this.initialSync) void this.uploadSave(this.save);
   }
 
-  /** 접속 시 한 번: 계정 저장을 받아 브라우저 저장과 합치고, 브라우저 쪽이 더 새로우면 올린다 */
+  private async uploadSave(snapshot: SaveData): Promise<void> {
+    if (!this.cloud) return;
+    const generation = this.accountGeneration;
+    const status = await this.cloud.push(snapshot).catch(() => 'offline');
+    if (generation !== this.accountGeneration) return;
+    if (status === 'saved') {
+      this.save = { ...this.save, cloudBaseRev: snapshot.cloudRev ?? 0 };
+      writeSave(this.storage, this.save);
+      this.setCloudNotice('');
+    } else if (status === 'conflict') {
+      const remote = await this.cloud.pull().catch(() => null);
+      if (generation === this.accountGeneration) this.keepConflictingSave(remote);
+    } else {
+      this.setCloudNotice('계정 저장 연결 실패 · 이 브라우저에 저장했습니다.');
+    }
+  }
+
+  private keepConflictingSave(remote: CloudRow | null): void {
+    if (remote) {
+      const { records, normalRecords } = mergeCloud(this.save, remote);
+      this.save = { ...this.save, records, normalRecords };
+      writeSave(this.storage, this.save);
+    }
+    this.setCloudNotice('저장 충돌 · 이 브라우저의 토큰과 강화는 보관했습니다.');
+  }
+
+  private setCloudNotice(notice: string): void {
+    if (notice === this.cloudNotice) return;
+    this.cloudNotice = notice;
+    if (this.screen === 'title') this.showTitle();
+  }
+
+  /** 서버가 바뀐 동안 생긴 로컬 변경 사항은 그대로 보관한다. */
   async syncAccount(): Promise<void> {
     if (!this.cloud) return;
+    const generation = this.accountGeneration;
+    this.initialSync = true;
     const remote = await this.cloud.pull().catch(() => null);
+    this.initialSync = false;
+    if (generation !== this.accountGeneration) return;
+    const { cloudBaseRev, cloudRev = 0 } = this.save;
     this.account = remote?.account ?? null;
-    const merged = mergeCloud(this.save, remote);
-    if (merged !== this.save) {
-      this.save = merged;
-      writeSave(this.storage, this.save);
-      if (this.screen === 'shop') this.showShop();
+    const remoteRev = Number(remote?.rev) || 0;
+    const same = remote && sameCloudSave(remote, this.save);
+    if (remote && !same && remoteRev !== cloudBaseRev &&
+        (cloudBaseRev !== undefined ? cloudRev > cloudBaseRev : cloudRev > 0 && cloudRev >= remoteRev)) {
+      this.keepConflictingSave(remote);
+      if (this.screen === 'title') this.showTitle();
+      return;
     }
+    // Null can mean either a new guest or a network failure. Keep the previous confirmed base if there is one.
+    const base = remote ? remoteRev : cloudBaseRev ?? 0;
+    const preferRemote = cloudBaseRev !== undefined ? cloudRev === cloudBaseRev : cloudRev === 0 || remoteRev > cloudRev;
+    this.save = { ...mergeCloud(this.save, remote, preferRemote), cloudBaseRev: base };
+    const upload = remote ? !sameCloudSave(remote, this.save) : cloudRev > 0 || cloudBaseRev === undefined;
+    this.save.cloudRev = upload ? Math.max(cloudRev, base) + 1 : base;
+    writeSave(this.storage, this.save);
+    if (this.screen === 'shop') this.showShop();
     if (this.screen === 'title') this.showTitle();
-    // 합친 결과가 서버와 다르면(브라우저 쪽이 더 새로움) 저장 번호를 올려 다시 올린다
-    const same = remote && JSON.stringify([remote.meta, remote.records]) === JSON.stringify([this.save.meta, cloudRecords(this.save)]);
-    if (!same) {
-      this.save = { ...this.save, cloudRev: Math.max(this.save.cloudRev ?? 0, remote?.rev ?? 0) + 1 };
-      writeSave(this.storage, this.save);
-      await this.cloud.push(this.save);
-    }
+    if (upload) await this.uploadSave(this.save);
   }
 
   showShop(focusItem?: string): void {
@@ -465,7 +520,7 @@ export class App {
 
   private finish(): void {
     const sim = this.sim!;
-    const result = sim.result!;
+    const result = { ...sim.result!, buildVersion: import.meta.env.VITE_RUN_BUILD };
     const { data, newRecords, tokens } = recordRun(this.save, result);
     this.archive.record(result, tokens?.total ?? null);
     this.save = data;
@@ -564,10 +619,12 @@ export class App {
         }
         break;
       case 'shop':
-      case 'account':
       case 'codex':
       case 'history':
         if (e.code === 'Escape' && !e.repeat) this.showTitle();
+        break;
+      case 'account':
+        if (!this.accountBusy && e.code === 'Escape' && !e.repeat) this.showTitle();
         break;
       case 'levelup': {
         const digit = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);

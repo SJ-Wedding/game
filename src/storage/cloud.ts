@@ -24,12 +24,25 @@ interface Session {
 
 /** 회원가입·로그인 결과. error 는 서버가 돌려준 사유 (username_taken, invalid_credentials, weak_password, invalid_username, offline 등) */
 export type AccountResult = { ok: true } | { ok: false; error: string };
+export type PushResult = 'saved' | 'conflict' | 'offline';
+
+/** Postgres jsonb may return object keys in a different order than the browser. */
+function sortedJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortedJson);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, sortedJson(item)]));
+}
+
+export function sameCloudSave(row: CloudRow, data: SaveData): boolean {
+  return JSON.stringify(sortedJson([row.meta, row.records])) === JSON.stringify(sortedJson([data.meta, cloudRecords(data)]));
+}
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Pick<Response, 'ok' | 'status' | 'json'>>;
 
 export class CloudSave {
   private session: Session | null = null;
   private pushing: Promise<void> = Promise.resolve();
+  private acceptedRev = 0;
 
   constructor(
     private readonly storage: StorageLike | null,
@@ -56,18 +69,41 @@ export class CloudSave {
     return Array.isArray(rows) && rows[0] ? rows[0] : null;
   }
 
-  /** 상점 내역과 기록을 서버에 올린다. 앞선 업로드가 끝난 뒤 차례로 보낸다 */
-  push(data: SaveData): Promise<void> {
-    this.pushing = this.pushing
-      .then(() => this.rpc('push_save', { p_meta: data.meta, p_records: cloudRecords(data), p_rev: data.cloudRev ?? 0 }))
-      .then(() => undefined, () => undefined);
-    return this.pushing;
+  /** 앞선 업로드가 끝난 뒤, 이 브라우저가 확인한 저장 버전에만 변경을 적용한다. */
+  push(data: SaveData): Promise<PushResult> {
+    const pending = this.pushing.then(() => this.pushNext(data)).catch((): PushResult => 'offline');
+    this.pushing = pending.then(() => undefined);
+    return pending;
+  }
+
+  private async pushNext(data: SaveData): Promise<PushResult> {
+    const rev = data.cloudRev ?? 0;
+    const expected = Math.max(data.cloudBaseRev ?? 0, this.acceptedRev);
+    if (rev <= expected) return 'conflict';
+    const args = { p_meta: data.meta, p_records: cloudRecords(data), p_rev: rev };
+    let result = await this.rpc('push_save_checked', { ...args, p_expected_rev: expected });
+    if (!result.ok && (result.code === 'PGRST202' || result.code === '42883')) {
+      // 기존 서버에서도 오래된 저장은 거절한다. 원자적 비교 및 저장은 새 RPC가 제공한다.
+      const read = await this.rpc('pull_save', {});
+      if (!read.ok || !Array.isArray(read.data)) return 'offline';
+      const row = read.data[0] as CloudRow | undefined;
+      if (row && row.rev === rev && sameCloudSave(row, data)) {
+        this.acceptedRev = rev;
+        return 'saved';
+      }
+      if (Number(row?.rev ?? 0) !== expected) return 'conflict';
+      result = await this.rpc('push_save', args);
+    }
+    if (!result.ok) return result.error === 'save_conflict' ? 'conflict' : 'offline';
+    this.acceptedRev = rev;
+    return 'saved';
   }
 
   /** 아이디 회원가입: 지금 진행 상황으로 계정을 만들고 이 브라우저를 연결한다 */
   async register(username: string, password: string, data: SaveData): Promise<AccountResult> {
     await this.pushing;
     const r = await this.rpc('register_account', { p_username: username, p_password: password, p_meta: data.meta, p_records: cloudRecords(data), p_rev: data.cloudRev ?? 0 });
+    if (r.ok) this.acceptedRev = data.cloudRev ?? 0;
     return r.ok ? { ok: true } : { ok: false, error: r.error };
   }
 
@@ -76,22 +112,29 @@ export class CloudSave {
     await this.pushing;
     const r = await this.rpc('login_account', { p_username: username, p_password: password });
     const rows = r.ok ? (r.data as CloudRow[] | null) : null;
-    return r.ok && Array.isArray(rows) && rows[0] ? { ok: true, row: rows[0] } : { ok: false, error: r.ok ? 'unknown' : r.error };
+    if (!r.ok || !Array.isArray(rows) || !rows[0]) return { ok: false, error: r.ok ? 'unknown' : r.error };
+    this.acceptedRev = Number(rows[0].rev) || 0;
+    return { ok: true, row: rows[0] };
   }
 
   /** 로그아웃: 이 브라우저와 계정의 연결만 끊는다 */
   async logout(): Promise<boolean> {
     await this.pushing;
-    return (await this.rpc('logout_account', {})).ok;
+    const result = await this.rpc('logout_account', {});
+    if (result.ok) this.acceptedRev = 0;
+    return result.ok;
   }
 
-  private async rpc(name: string, args: unknown): Promise<{ ok: true; data: unknown } | { ok: false; error: string }> {
+  private async rpc(name: string, args: unknown): Promise<{ ok: true; data: unknown } | { ok: false; error: string; code?: string }> {
     const s = await this.ensureSession();
     if (!s) return { ok: false, error: 'offline' };
     const res = await this.request(`rest/v1/rpc/${name}`, { method: 'POST', body: JSON.stringify(args) }, s);
     if (!res) return { ok: false, error: 'offline' };
-    const body = await res.json().catch(() => null) as { message?: string } | unknown;
-    if (!res.ok) return { ok: false, error: (body as { message?: string } | null)?.message ?? `http_${res.status}` };
+    const body: unknown = await res.json().catch(() => null);
+    if (!res.ok) {
+      const detail = body as { message?: string; code?: string } | null;
+      return { ok: false, error: detail?.message ?? `http_${res.status}`, code: detail?.code };
+    }
     return { ok: true, data: body };
   }
 

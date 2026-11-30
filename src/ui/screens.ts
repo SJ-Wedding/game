@@ -131,7 +131,7 @@ export class Screens {
     return el('label', { class: 'touch-layout' }, ['터치 조작 배치', select]);
   }
 
-  showTitle(records: SaveRecords, meta: SaveMeta, volume: number, h: TitleHandlers, dev: DevPanelState | null, account?: { username: string | null }, difficulty: DifficultyId = 'normal'): void {
+  showTitle(records: SaveRecords, meta: SaveMeta, volume: number, h: TitleHandlers, dev: DevPanelState | null, account?: { username: string | null; notice?: string }, difficulty: DifficultyId = 'normal'): void {
     const play = el('button', { class: 'primary big', 'data-testid': 'play', 'data-autofocus': '' }, ['플레이 ', el('kbd', { text: 'Enter' })]);
     play.addEventListener('click', h.onPlay);
     const shop = el('button', { class: 'shop-btn', 'data-testid': 'open-shop', text: '강화 상점' });
@@ -172,7 +172,7 @@ export class Screens {
           el('p', { class: 'tagline', text: `몰려드는 괴물을 쓰러뜨리고 전장의 보스를 처치하세요. ${formatTime(RUN_CONFIG.timeLimit)}부터는 강화 돌격수가 몰려옵니다.` }),
           el('div', { class: 'title-actions' }, [play, shop, el('span', { class: 'title-tokens token ui-frame', 'data-testid': 'title-tokens', 'aria-label': `보유 토큰 ${meta.tokens}` }, [shopSprite(19, '◆'), ` ${meta.tokens}`]), codex, history]),
           ...(h.onDifficulty ? [this.difficultyToggle(difficulty, h.onDifficulty)] : []),
-          ...(account && h.onAccount ? [this.accountLine(account.username, h.onAccount)] : []),
+          ...(account && h.onAccount ? [this.accountLine(account.username, h.onAccount, account.notice)] : []),
           controls,
           this.volumeControl(volume, h.onVolume),
           ...(dev ? [this.devPanel(dev, h.onDevChange)] : []),
@@ -198,11 +198,11 @@ export class Screens {
     ]);
   }
 
-  private accountLine(username: string | null, onAccount: () => void): HTMLElement {
+  private accountLine(username: string | null, onAccount: () => void, notice?: string): HTMLElement {
     const btn = el('button', { class: 'small', 'data-testid': 'open-account', text: username ? '계정 관리' : '회원가입 · 로그인' });
     btn.addEventListener('click', onAccount);
     return el('p', { class: 'account-line', 'data-testid': 'account-line' }, [
-      el('span', { text: username ? `계정 ${username} · 모든 브라우저에서 이어서 플레이` : '게스트 · 이 브라우저에만 저장됩니다' }),
+      el('span', { text: notice || (username ? `계정 ${username} · 토큰·상점 강화·최고 기록 동기화` : '게스트 · 이 브라우저에만 저장됩니다') }),
       ' ', btn,
     ]);
   }
@@ -212,13 +212,14 @@ export class Screens {
     const message = el('p', { class: 'account-message', 'data-testid': 'account-message', role: 'status', text: state.message ?? '' });
     const back = el('button', { 'data-testid': 'account-close', text: '닫기' });
     back.addEventListener('click', h.onClose);
+    back.disabled = !!state.busy;
     if (state.username) {
       const logout = el('button', { 'data-testid': 'account-logout', text: '로그아웃' });
       logout.addEventListener('click', h.onLogout);
       if (state.busy) logout.setAttribute('disabled', '');
       this.mount('account', el('div', { class: 'panel account', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'account-title' }, [
         el('h2', { id: 'account-title', text: `계정 · ${state.username}` }),
-        el('p', { class: 'muted', text: '다른 브라우저에서 같은 아이디로 로그인하면 상점 강화 내역과 기록을 이어서 씁니다. 로그아웃하면 이 브라우저는 새 게스트로 시작합니다.' }),
+        el('p', { class: 'muted', text: '토큰, 상점 강화와 최고 기록은 계정에 저장됩니다. 도감과 판별 상세 통계는 이 브라우저에 저장됩니다. 로그아웃하면 새 게스트로 시작합니다.' }),
         message,
         el('div', { class: 'row buttons' }, [logout, back]),
       ]));
