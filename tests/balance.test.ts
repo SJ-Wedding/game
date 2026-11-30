@@ -39,7 +39,7 @@ describe('15분 설계', () => {
 });
 
 it.each([
-  ['chaser', 150, 40], ['charger', 420, 90], ['spitter', 300, 60], ['elite', 10500, 150],
+  ['chaser', 150, 28], ['charger', 420, 64], ['spitter', 300, 32], ['elite', 10500, 112],
 ] as const)('%s의 시작 체력은 %d이고 접촉 피해는 %d다', (kind, hp, attack) => {
   const sim = new GameSim({ seed: 1 });
   const enemy = sim.spawnEnemy(kind, sim.player.x, sim.player.y);
@@ -50,7 +50,7 @@ it.each([
   expect(200 - sim.player.hp).toBe(attack);
 });
 
-it.each([[54, 40], [90, 62.83077], [120, 83.2], [480, 92.8]])('그림자 망령은 %d초에 생성되면 접촉 피해를 %d로 적용한다', (time, damage) => {
+it.each([[54, 28], [90, 43.98154], [120, 58.24], [480, 64.96]])('그림자 망령은 %d초에 생성되면 접촉 피해를 %d로 적용한다', (time, damage) => {
   const enemy = createEnemy(1, 'chaser', 900, 900, time);
   expect(ENEMY_CONFIG.chaser.contactDamage * enemy.dmgMul).toBeCloseTo(damage);
 });
@@ -116,7 +116,7 @@ it('세 방향 증원을 2초 전에 예고하고 예고한 시각에 70마리�
   expect(reinforcements).toHaveLength(70);
   for (const enemy of reinforcements) {
     expect(enemy.xp).toBe(ENEMY_CONFIG[enemy.kind].xp * 0.5);
-    expect(enemy.dmgMul).toBeCloseTo(10 * (1 + ENEMY_SCALING.damagePerMinute * 730 / 60) * 1.3);
+    expect(enemy.dmgMul).toBeCloseTo(8 * (1 + ENEMY_SCALING.damagePerMinute * 730 / 60) * 1.3);
   }
   expect(sim.assaultWarning).toBeNull();
 });
