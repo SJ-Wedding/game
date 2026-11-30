@@ -152,6 +152,7 @@ export class GameSim {
   /** 루멘 전용 강화 누적 점수 (마력 과부하) */
   get masteryPoints(): number { return this.masteryPower; }
   readonly roan = new RoanCombat(this);
+  roanAwakeningAt: number | null = null;
   /** 수호자의 정수 중첩 */
   readonly essences: Record<EssenceId, number> = { power: 0, life: 0, swift: 0 };
 
@@ -1236,7 +1237,13 @@ export class GameSim {
       }
     }
     if (!this.choices.length && this.pendingLevels) {
-      this.choices = this.rollLevelChoices();
+      const { upgrade } = this.roan;
+      if (this.loadout.character === 'roan' && !this.startPickOpen && this.pendingLevel === ROAN_GEAR_LEVELS.awaken
+        && upgrade && this.equipRoanGear({ stage: 'awaken', id: upgrade })) {
+        this.pendingLevels--;
+        this.roanAwakeningAt = this.elapsed;
+      }
+      if (this.pendingLevels) this.choices = this.rollLevelChoices();
     }
     if (!this.choices.length) {
       this.phase = 'combat';
@@ -1264,15 +1271,25 @@ export class GameSim {
     p.hp = Math.min(p.hp, this.relics.maxHp);
   }
 
-  /** 로안 12·24·36레벨: 무기 · 상위 무기 · 각성 선택 */
+  /** 로안 12·24레벨: 무기 · 상위 무기 선택 */
   private roanGearChoices(level: number): UpgradeChoice[] {
     const roan = this.roan;
     if (level === ROAN_GEAR_LEVELS.weapon && !roan.weapon) return ROAN_WEAPON_IDS.map((id) => ({ kind: 'roanGear', gear: { stage: 'weapon', id } }));
     if (level === ROAN_GEAR_LEVELS.upgrade && roan.weapon && !roan.upgrade) {
       return roanUpgradesOf(roan.weapon).map((id) => ({ kind: 'roanGear', gear: { stage: 'upgrade', id } }));
     }
-    if (level === ROAN_GEAR_LEVELS.awaken && roan.upgrade && !roan.awakened) return [{ kind: 'roanGear', gear: { stage: 'awaken', id: roan.upgrade } }];
     return [];
+  }
+
+  private equipRoanGear(gear: RoanGearChoice): boolean {
+    if (!this.roan.equip(gear)) return false;
+    this.pickOrder.push(gear.stage === 'awaken' ? `awaken:${gear.id}` : gear.id);
+    const before = this.relics.maxHp;
+    this.stats = this.computeStats();
+    // 무기를 바꿔 최대 체력이 늘면 늘어난 만큼 채우고, 줄면 새 최대치로 자른다
+    this.player.hp = Math.min(this.relics.maxHp, this.player.hp + Math.max(0, this.relics.maxHp - before));
+    this.player.hp += (this.relics.maxHp - this.player.hp) * this.characterShopBonus('roanRepair');
+    return true;
   }
 
   private computeStats(): PlayerStats {
@@ -1311,13 +1328,7 @@ export class GameSim {
         this.fusionTimes[c.id] = this.elapsed;
         this.pickOrder.push(c.id);
       } else if (c.kind === 'roanGear') {
-        if (this.loadout.character !== 'roan' || rewardLevel !== ROAN_GEAR_LEVELS[c.gear.stage] || !this.roan.equip(c.gear)) return false;
-        this.pickOrder.push(c.gear.stage === 'awaken' ? `awaken:${c.gear.id}` : c.gear.id);
-        const before = this.relics.maxHp;
-        this.stats = this.computeStats();
-        // 무기를 바꿔 최대 체력이 늘면 늘어난 만큼 채우고, 줄면 새 최대치로 자른다
-        this.player.hp = Math.min(this.relics.maxHp, this.player.hp + Math.max(0, this.relics.maxHp - before));
-        this.player.hp += (this.relics.maxHp - this.player.hp) * this.characterShopBonus('roanRepair');
+        if (this.loadout.character !== 'roan' || rewardLevel !== ROAN_GEAR_LEVELS[c.gear.stage] || !this.equipRoanGear(c.gear)) return false;
       } else if (c.kind === 'upgrade') {
         if (c.def.weapon && isFusionIngredient(this.weapons.fusions, c.def.weapon)) return false;
         if (!upgradeAvailable(this.loadout, c.def, this.level, this.roan.forms) || !this.addUpgrade(c.def, c.grade)) return false;

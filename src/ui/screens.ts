@@ -444,11 +444,11 @@ export class Screens {
           const u = ROAN_UPGRADES[gear.id];
           btn.style.setProperty('--form-color', `#${ROAN_WEAPONS[u.weapon].color.toString(16)}`);
           btn.append(
-            el('span', { class: 'cat', text: gear.stage === 'upgrade' ? '상위 무기' : '무기 각성' }),
+            el('span', { class: 'cat', text: '상위 무기' }),
             el('span', { class: 'sword-form-symbol', 'aria-hidden': 'true', text: u.symbol }),
-            el('strong', { class: 'name', text: gear.stage === 'upgrade' ? u.name : `${u.name} 각성` }),
-            el('span', { class: 'desc', text: gear.stage === 'upgrade' ? u.effect : u.awaken }),
-            ...(gear.stage === 'upgrade' ? [el('small', { class: 'mastery-bonus', text: `${ROAN_GEAR_LEVELS.awaken}레벨 각성: ${u.awaken}` })] : []),
+            el('strong', { class: 'name', text: u.name }),
+            el('span', { class: 'desc', text: u.effect }),
+            el('small', { class: 'mastery-bonus', text: `${ROAN_GEAR_LEVELS.awaken}레벨 자동 각성 · ${u.awaken}` }),
           );
         }
       } else if (c.kind === 'relic') {
@@ -493,12 +493,11 @@ export class Screens {
     const gearKeys = keyHint(`1~${opts.choices.length}`);
     const choiceHint = gearStage === 'weapon' ? `무기 하나를 고르세요${gearKeys}. 이번 판 동안 이 무기로 싸우고, 무기마다 체력·속도·회피가 다릅니다.`
       : gearStage === 'upgrade' ? `상위 무기를 고르세요${gearKeys}. 이 상위 무기의 전용 강화와 유물이 나옵니다.`
-        : gearStage === 'awaken' ? `고른 상위 무기를 각성합니다${keyHint('1')}.`
-          : coin ? `균열 수호자 유물을 걸고 동전을 던질지 고르세요${keyHint('1·2')}`
-            : opts.bonusChoices ? `보너스 강화 하나를 선택하세요 · 남은 선택 ${opts.bonusChoices}회`
-              : opts.armory ? (opts.specialist ? '전용 강화를 하나 선택하세요' : '특수 무기 하나를 획득·강화하거나 준비된 합체를 선택하세요')
-                : reward ? `유물 하나를 선택하세요${keyHint('1·2·3')}`
-                  : `강화 하나를 선택하세요${keyHint('1·2·3')}${opts.pending > 1 ? ` · 남은 선택 ${opts.pending}` : ''}`;
+        : coin ? `균열 수호자 유물을 걸고 동전을 던질지 고르세요${keyHint('1·2')}`
+          : opts.bonusChoices ? `보너스 강화 하나를 선택하세요 · 남은 선택 ${opts.bonusChoices}회`
+            : opts.armory ? (opts.specialist ? '전용 강화를 하나 선택하세요' : '특수 무기 하나를 획득·강화하거나 준비된 합체를 선택하세요')
+              : reward ? `유물 하나를 선택하세요${keyHint('1·2·3')}`
+                : `강화 하나를 선택하세요${keyHint('1·2·3')}${opts.pending > 1 ? ` · 남은 선택 ${opts.pending}` : ''}`;
     this.mount(
       'levelup',
       el('div', { class: `panel levelup${reward ? ' levelup-reward' : ''}` }, [

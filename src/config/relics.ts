@@ -188,7 +188,7 @@ export const RELICS = {
   blizzardCore: { source: 'elite', symbol: '❉', character: 'lumen', lumenWeapon: 'turret', name: '눈보라 핵', effect: '포탑이 3대 이상이면 포탑들을 잇는 영역에 눈보라. 안의 적은 둔화되고 초당 포탑 1발 피해의 50%를 받습니다.' },
   manaBurst: { source: 'level', symbol: '⇝', character: 'lumen', name: '마나 폭주 망토', effect: '회피하면 전용 무기가 즉시 발동합니다(재사용 6초). 포탑은 회피를 끝낸 자리에 설치됩니다.' },
   // ── 유물 추가 기획안: 로안 5 ──
-  warCry: { source: 'elite', symbol: '⚐', character: 'roan', name: '전장의 함성', effect: '장비를 고를 때마다(12·24·36레벨) 최대 체력 +10%, 근접 피해 +8%. 36레벨 각성 때 반경 300px 적을 2초 기절시킵니다(보스 제외).' },
+  warCry: { source: 'elite', symbol: '⚐', character: 'roan', name: '전장의 함성', effect: '무기 선택(12·24레벨)과 자동 각성(36레벨)마다 최대 체력 +10%, 근접 피해 +8%. 36레벨 각성 때 반경 300px 적을 2초 기절시킵니다(보스 제외).' },
   bladeWave: { source: 'level', symbol: '≫', character: 'roan', name: '검기', effect: '근접 공격 4회마다 공격 방향으로 검기를 발사합니다(거리 300px, 관통, 근접 피해의 60%).' },
   counterMaster: { source: 'elite', symbol: '⤺', character: 'roan', name: '반격의 달인', effect: '회피 후 1초 안의 첫 공격 피해 +60%. 회피로 적 탄을 통과하면 회피 대기시간 −0.5초.' },
   ironCharge: { source: 'elite', symbol: '⇛', character: 'roan', name: '철벽 돌진', effect: '회피가 돌진으로 바뀌어 경로의 적에게 근접 피해의 100%를 주고 밀쳐냅니다. 회피 거리 +20%.' },

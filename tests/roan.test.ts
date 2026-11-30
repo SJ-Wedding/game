@@ -54,19 +54,40 @@ function levelTo(s: GameSim, level: number, pick: (stage: string, ids: string[])
 }
 
 describe('로안 무기 선택', () => {
-  it('12레벨 무기 4종, 24레벨 고른 무기의 상위 무기, 36레벨 각성을 차례로 고른다', () => {
+  it('12·24레벨에 무기를 고르고 36레벨에 전투 중 자동으로 한 번 각성한다', () => {
     const s = make();
-    const seen = levelTo(s, ROAN_GEAR_LEVELS.awaken + 1, (stage, ids) => (stage === 'weapon' ? ids.indexOf('mace') : stage === 'upgrade' ? ids.indexOf('flail') : 0));
+    const seen = levelTo(s, ROAN_GEAR_LEVELS.awaken - 1, (stage, ids) => stage === 'weapon' ? ids.indexOf('mace') : ids.indexOf('flail'));
     expect(seen).toEqual([
       ['weapon', ...ROAN_WEAPON_IDS],
       ['upgrade', ...roanUpgradesOf('mace')],
-      ['awaken', 'flail'],
     ]);
     expect(roanUpgradesOf('mace')).toHaveLength(4);
     expect(s.roan.weapon).toBe('mace');
     expect(s.roan.upgrade).toBe('flail');
+    expect(s.roan.awakened).toBe(false);
+    expect(s.roanAwakeningAt).toBeNull();
+    s.gainXp((s.xpNeeded - s.xp + 0.00001) / s.xpGainMultiplier);
+    s.step(IDLE_INPUT);
+    expect(s.phase).toBe('combat');
+    expect(s.choices).toEqual([]);
     expect(s.roan.awakened).toBe(true);
-    expect(s.pickOrder).toEqual(expect.arrayContaining(['mace', 'flail', 'awaken:flail']));
+    const awakenedAt = s.elapsed;
+    expect(s.roanAwakeningAt).toBe(awakenedAt);
+    levelTo(s, ROAN_GEAR_LEVELS.awaken + 1);
+    expect(s.roanAwakeningAt).toBe(awakenedAt);
+    expect(s.pickOrder.filter((id) => id.startsWith('awaken:'))).toEqual(['awaken:flail']);
+  });
+
+  it('36·37레벨을 한 번에 올리면 자동 각성 뒤 37레벨 강화만 연다', () => {
+    const s = new GameSim({ seed: 41, god: true, loadout: roan, presetLevel: 35, roanGear: gear('sword', 'onehand') });
+    s.gainXp((s.xpFor(35) + s.xpFor(36) + 0.00001) / s.xpGainMultiplier);
+    s.step(IDLE_INPUT);
+    expect(s.roan.awakened).toBe(true);
+    expect(s.phase).toBe('levelup');
+    expect(s.pendingLevel).toBe(37);
+    expect(s.choices[0]?.kind).toBe('upgrade');
+    expect(s.choose(0)).toBe(true);
+    expect(s.phase).toBe('combat');
   });
 
   it('무기마다 최대 체력·받는 피해·이동 속도·회피 대기시간이 다르다', () => {

@@ -331,7 +331,7 @@ export class App {
       return id ? [id] : [];
     }));
     const reward = sim.choices[0];
-    const title = reward?.kind === 'roanGear' ? `${reward.gear.stage === 'weapon' ? '로안 무기 선택' : reward.gear.stage === 'upgrade' ? '상위 무기 선택' : '무기 각성'} · Lv ${sim.pendingLevel}`
+    const title = reward?.kind === 'roanGear' ? `${reward.gear.stage === 'weapon' ? '로안 무기 선택' : '상위 무기 선택'} · Lv ${sim.pendingLevel}`
       : reward?.kind === 'coin' ? '도박꾼의 동전' : sim.bonusOpen ? '삼중 선택의 인장' : sim.armoryOpen ? (sim.loadout.character === 'ranger' ? '수호자의 무기 보상' : '수호자의 전용 강화 보상') : reward?.kind === 'essence' ? '중간 보스 유물'
       : reward?.kind === 'relic'
       ? (reward.source === 'elite' ? '중간 보스 유물' : `레벨 ${reward.source === 'opening' ? OPENING_RELIC_LEVEL : sim.pendingLevel - 1} 유물`)

@@ -119,7 +119,7 @@ test('로안: 장검 손잡이와 넓은 베기는 서로 다른 전용 아이�
   await expect(arc).not.toHaveCSS('background-position', rangePosition);
 });
 
-test('로안: 12레벨 무기, 24레벨 상위 무기를 고르면 디자인과 공격이 바뀐다', async ({ page }) => {
+test('로안: 12·24레벨에 무기를 고르고 36레벨에는 전투 중 자동 각성한다', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/?dev=1&god=1&seed=553');
   await page.getByTestId('play').click();
@@ -166,5 +166,13 @@ test('로안: 12레벨 무기, 24레벨 상위 무기를 고르면 디자인과 
   await expect(forms).toContainText('상위 무기 · 쌍검');
   await expect(forms).toContainText('직선 찌르기 · 폭');
   await expect(page.getByRole('rowheader', { name: '찌르기 거리' })).toBeVisible();
+  await page.getByTestId('status-close').click();
+  await levelTo(36);
+  await expect(page.getByTestId('hud-sword-forms')).toHaveText('무기 · 쌍검 · 각성');
+  await expect(page.locator('#overlay')).toBeHidden();
+  expect(await page.evaluate(() => {
+    const { sim } = (window as any).__rift;
+    return { level: sim.level, phase: sim.phase, choices: sim.choices.length, animated: sim.roanAwakeningAt !== null };
+  })).toEqual({ level: 36, phase: 'combat', choices: 0, animated: true });
   expect(errors).toEqual([]);
 });

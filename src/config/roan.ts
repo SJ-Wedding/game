@@ -1,6 +1,6 @@
 /**
  * 로안 무기 타입 (로안 무기 타입 개편 기획안).
- * 12레벨에 기본 무기 4종 중 하나, 24레벨에 그 무기의 상위 무기, 36레벨에 상위 무기 각성.
+ * 12레벨에 기본 무기, 24레벨에 상위 무기를 고르고 36레벨에 자동으로 각성한다.
  * 피해·간격은 검(검 피해 계수 SWORD.damage, 간격 SWORD.interval) 대비 배율, 거리는 px, 각도는 도.
  */
 
@@ -156,7 +156,7 @@ export type RoanUpgradeId = keyof typeof ROAN_UPGRADES;
 export const ROAN_UPGRADE_IDS = Object.keys(ROAN_UPGRADES) as RoanUpgradeId[];
 export const roanUpgradesOf = (weapon: RoanWeaponId) => ROAN_UPGRADE_IDS.filter((id) => ROAN_UPGRADES[id].weapon === weapon);
 
-/** 로안 장비 선택 (12레벨 무기 · 24레벨 상위 무기 · 36레벨 각성) */
+/** 로안 장비 (12레벨 무기 · 24레벨 상위 무기 · 36레벨 자동 각성) */
 export type RoanGearChoice =
   | { stage: 'weapon'; id: RoanWeaponId }
   | { stage: 'upgrade'; id: RoanUpgradeId }

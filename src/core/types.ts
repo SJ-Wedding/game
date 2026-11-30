@@ -206,7 +206,7 @@ export interface SimEvent {
 export type UpgradeChoice =
   | { kind: 'upgrade'; def: UpgradeDef; grade: GradeId; nextStack: number }
   | { kind: 'fusion'; id: FusionId }
-  | { kind: 'roanGear'; gear: RoanGearChoice }
+  | { kind: 'roanGear'; gear: Exclude<RoanGearChoice, { stage: 'awaken' }> }
   | { kind: 'relic'; id: RelicId; source: RelicSource }
   | { kind: 'coin'; id: 'flip' | 'pass' }
   | { kind: 'essence'; id: EssenceId }

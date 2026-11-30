@@ -91,11 +91,12 @@ it('균열 수호자의 강화된 내구도는 받는 피해를 3.5로 나눈다
   expect(elite.maxHp - elite.hp).toBeCloseTo(90 / 3.5);
 });
 
-it.each([[600, 50], [660, 60], [720, 70], [810, 80]])('%d초의 첫 일반 웨이브는 %d마리를 생성한다', (startTime, count) => {
+it.each([[600, 50], [660, 60], [720, 70], [810, 80]])('%d초의 첫 일반 웨이브는 %d마리를 생성하고 종류별 기본 경험치를 유지한다', (startTime, count) => {
   const sim = new GameSim({ seed: 3, startTime, god: true });
   sim.player.fireCd = Infinity;
   runUntil(sim, startTime + 0.65);
   expect(sim.spawnLog.filter((entry) => entry.kind !== 'boss' && !entry.assault)).toHaveLength(count);
+  for (const enemy of sim.enemies) expect(enemy.xp).toBe(ENEMY_CONFIG[enemy.kind].xp);
 });
 
 it('세 방향 증원을 2초 전에 예고하고 예고한 시각에 70마리를 생성한다', () => {
@@ -117,6 +118,14 @@ it('세 방향 증원을 2초 전에 예고하고 예고한 시각에 70마리�
   for (const enemy of reinforcements) {
     expect(enemy.xp).toBe(ENEMY_CONFIG[enemy.kind].xp);
     expect(enemy.dmgMul).toBeCloseTo(8 * (1 + ENEMY_SCALING.damagePerMinute * 730 / 60) * 1.3);
+  }
+  for (const kind of ['chaser', 'charger', 'spitter'] as const) {
+    const eventEnemy = reinforcements.find((enemy) => enemy.kind === kind)!;
+    const regularEnemy = sim.enemies.find((enemy) => enemy.kind === kind && !enemy.reinforced)!;
+    sim.damageEnemy(eventEnemy, 1e9);
+    sim.damageEnemy(regularEnemy, 1e9);
+    const xp = ENEMY_CONFIG[kind].xp;
+    expect(sim.gems.slice(-2).map((gem) => gem.value)).toEqual([xp, xp]);
   }
   expect(sim.assaultWarning).toBeNull();
 });

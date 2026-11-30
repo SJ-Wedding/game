@@ -28,6 +28,8 @@ import { CRESCENT_WAVE_DURATION, drawCrescentWave } from './roanCrescent';
 import { drawFlailTrail, drawMaceImpact, drawMaceQuake, drawMaceWeapon, maceLean } from './roanMaceEffects';
 import { bladeMotion, drawBladePose, drawBladeSweep } from './roanBladeEffects';
 
+const ROAN_AWAKENING_SECONDS = 0.75;
+
 interface Particle {
   x: number;
   y: number;
@@ -493,6 +495,7 @@ export class GameScene extends Phaser.Scene {
     ground.fillStyle(0x070a11, 0.65).fillCircle(p.x, p.y + 2, p.r + 3);
     ground.lineStyle(2, col, blink ? 0.45 : 0.85).strokeCircle(p.x, p.y, p.r + 7);
     if (charges?.length && p.hp > 0) drawRelicCharges(ground, p, charges, t);
+    this.drawRoanAwakening(sim);
     let latestSweep: GameSim['swordSweep'] = null;
     for (const sweep of sim.swordSweeps) {
       if (!sweep.wave && sweep.kind !== 'shock') latestSweep = sweep;
@@ -588,6 +591,27 @@ export class GameScene extends Phaser.Scene {
     // 9) 파티클
     for (const q of this.particles) {
       g.fillStyle(q.color, Math.max(0, q.life / q.max)).fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size);
+    }
+  }
+
+  private drawRoanAwakening(sim: GameSim): void {
+    if (sim.roanAwakeningAt === null) return;
+    const progress = (sim.elapsed - sim.roanAwakeningAt) / ROAN_AWAKENING_SECONDS;
+    if (progress < 0 || progress >= 1) return;
+
+    const { x, y, r } = sim.player;
+    const fade = 1 - progress;
+    const radius = r + 12 + 65 * (1 - fade ** 2);
+    this.groundEffects.fillStyle(0x8551df, 0.18 * fade).fillCircle(x, y, radius);
+    this.g.lineStyle(6, 0x402364, 0.8 * fade).strokeCircle(x, y, radius);
+    this.g.lineStyle(2.5, 0xe9c2ff, fade).strokeCircle(x, y, radius);
+    this.g.lineStyle(1.5, 0xffd77c, fade).strokeCircle(x, y, radius * 0.72);
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      this.g.lineBetween(x + dx * (radius - 4), y + dy * (radius - 4),
+        x + dx * (radius + 10 * fade), y + dy * (radius + 10 * fade));
     }
   }
 
