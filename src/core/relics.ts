@@ -276,7 +276,7 @@ export class RelicEffects {
   }
 
   get projectileCount(): number {
-    return this.sim.stats.projectileCount + Number(this.has('scatterSeal'));
+    return this.sim.stats.projectileCount;
   }
 
   get basicReachBonus(): number {
@@ -611,7 +611,7 @@ export class RelicEffects {
     let multiplier = 1;
     if (this.has('anvil')) multiplier *= 1.55;
     if (this.has('catalyst')) multiplier *= 0.75;
-    if (this.has('scatterSeal')) multiplier *= 0.82;
+    if (this.has('scatterSeal')) multiplier *= 0.9;
     return this.sim.stats.damage * multiplier * this.sim.extra.shotDamageMultiplier;
   }
 
