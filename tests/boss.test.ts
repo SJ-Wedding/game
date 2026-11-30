@@ -41,12 +41,12 @@ describe('보스 등장', () => {
     expect(boss.hp).toBe(boss.maxHp);
   });
 
-  it('잿불 군주는 체력과 공격력이 10배이며 기본 사격에 강화된 방어력을 적용한다', () => {
+  it('잿불 군주는 체력 10배·공격력 8배이며 기본 사격에 강화된 방어력을 적용한다', () => {
     const sim = makeSim({ startTime: RUN_CONFIG.bossAt });
     const boss = sim.boss!;
     expect(boss.maxHp).toBe(105000);
     expect([BOSS_CONFIG.contactDamage, BOSS_CONFIG.ring.damage, BOSS_CONFIG.charge.damage, BOSS_CONFIG.meteor.damage]
-      .map((d) => d * sim.monster.attack)).toEqual([200, 140, 260, 220]);
+      .map((d) => d * sim.monster.attack)).toEqual([160, 112, 208, 176]);
     boss.state = 'idle';
     sim.damageBoss(100, 'basic');
     expect(boss.maxHp - boss.hp).toBeCloseTo(37.5);
@@ -185,11 +185,11 @@ describe('승리와 패배', () => {
 });
 
 describe('난이도', () => {
-  it('보통은 몬스터 체력 ×6 · 공격력 ×4, 어려움은 ×10 · ×10이다', () => {
+  it('보통은 몬스터 체력 ×6 · 공격력 ×4, 어려움은 ×10 · ×8이다', () => {
     const normal = createEnemy(0, 'chaser', 0, 0, 0, DIFFICULTY.normal);
     const hard = createEnemy(0, 'chaser', 0, 0, 0, DIFFICULTY.hard);
     expect(normal.maxHp / hard.maxHp).toBeCloseTo(0.6);
-    expect(normal.dmgMul / hard.dmgMul).toBeCloseTo(0.4);
+    expect(normal.dmgMul / hard.dmgMul).toBeCloseTo(0.5);
     expect(normal.maxHp).toBe(90);
   });
 
